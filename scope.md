@@ -84,3 +84,40 @@ not a hook), ShaderEditor wallpapers, Iconify settings (never touched, standing 
 **Order after the switch:** the look fixes from the 2026-10-23 review, in this order: back arrow
 (RenderEffect on the panel, tear + chroma on the real arrow), charging ripple (big hard events,
 no confetti), unlock (no opaque veil, wide bright tear edges). Each is a dated entry here.
+
+## 2026-10-23 — screen-off v3 APPROVED on the real screen; back arrow next (RenderEffect)
+
+User after the switch-over: "perfect thats much better, both in terms of overview and how my
+screen off animation is looking". `shaders/live/screen_off.frag` (= `keep/screen_off-content-
+gradient-v3-20261023.frag`) is the approved screen-off look. No further screen-off work planned.
+
+**Back arrow, decision:** the paint-shader approach (option 1 in back-arrow-live's scope) cannot
+tear the arrow: the stroke is ~12 px and the background block ~120×110 px, so 7 px holes and a
+3 px chroma offset of a smooth pattern inside a thin stroke read as a blurry comet (captured
+2026-10-23). Switch to the parked option 2: a `RenderEffect` (`createRuntimeShaderEffect`, input
+`iContent`) on the whole `BackPanel` view, set from the `onDraw` before-hook, plus
+`postInvalidateOnAnimation()` while the shader is live so the flicker gets frames even when the
+springs are at rest. The shader slices the REAL rendered panel (arrow + block) into horizontal
+bands, shifts/flings/drops bands, and draws magenta/cyan ghosts of the content at ±ca px
+(luminance-tinted, because the theme colours have no red to split). Missing/broken file →
+`setRenderEffect(null)` = stock arrow. File name and uniforms: `back_arrow.agsl`, `iContent`,
+`iResolution`, `iTime`.
+
+## 2026-10-23 — back arrow v2 (RenderEffect), charging v2, unlock v2 pushed; awaiting the user's eyes
+
+All three compile on the real driver (`shaderfx check` PASS 12:53) and are live:
+
+- **back_arrow.agsl v2** + new `BackArrowHook` (RenderEffect on the panel, module rebuilt and
+  SystemUI restarted 12:51). Bands 5–9 px re-rolled per tick, half shifted ±6–26 px, 7 % flung
+  ±110 px, 14 % dropped; magenta/cyan ghosts at ±4–8 px tinted by brightness; flecks, 8 % blank
+  frames, rare white flash.
+- **charging.agsl v2**: full-width scan bars (black / accent / white, 28 % of rows, 12–46 px,
+  re-rolled every 100 ms) that exist only inside the front, each ending at its own radius
+  (ragged front by construction, no ring); 2–3 big dead-pixel blocks; 18 % blank frames.
+- **unlock.agsl v2**: no veil. Scar → rip open in ~180 ms to a 380 px gap; edges 7–19 px wide
+  with a hard inner side, broken per row; chroma ghosts outside; per-row fragments flung up to
+  160 px outward; hard close in the last 20 %.
+
+v1 of each stays in `shaders/keep/` (`back_arrow-paint-tear-20261023.agsl`,
+`charging-corruption-front-20261023.agsl`, `unlock-scar-tear-20261023.agsl`); `shaderfx restore
+<surface> <name>` brings one back. Not yet seen on screen: the phone was dark when they landed.

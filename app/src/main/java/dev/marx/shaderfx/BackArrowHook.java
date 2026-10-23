@@ -2,6 +2,7 @@ package dev.marx.shaderfx;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
 import android.os.SystemClock;
 import android.util.Log;
@@ -17,14 +18,16 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 
 /**
- * Live paint shader for the gestural-back arrow (ported 1:1 from back-arrow-live, 2026-10-23).
+ * Gestural-back arrow (scope.md 2026-10-23, v2): a RenderEffect on the whole BackPanel view.
  *
- * BackPanel draws the arrow as a Path with a private `arrowPaint` (STROKE or FILL) and a rounded
- * background with `arrowBackgroundPaint`. Hooking onDraw before it runs attaches a RuntimeShader
- * to both Paints: the geometry stays stock, the shader supplies colour + alpha.
- * Uniforms: iResolution (view px), iTime (s), iColor (the paint's own straight RGBA).
+ * BackPanel draws the arrow Path and its rounded background block itself; a RuntimeShader
+ * RenderEffect receives that rendered content as `iContent`, so the shader can tear and
+ * chroma-split the REAL arrow (v1 only painted a pattern inside the thin stroke, which could
+ * not be seen). Set from the onDraw before-hook, with postInvalidateOnAnimation() while the
+ * shader is live so the flicker gets frames even when the arrow's springs are at rest; when
+ * the panel is GONE nothing runs. Uniforms: iContent, iResolution (view px), iTime (s).
  *
- * A missing/broken shader clears the Paint shaders, so stock drawing comes back untouched.
+ * A missing/broken shader -> setRenderEffect(null) = stock arrow.
  */
 public class BackArrowHook implements IXposedHookLoadPackage {
     static final String TAG = ShaderFx.TAG;
@@ -33,8 +36,8 @@ public class BackArrowHook implements IXposedHookLoadPackage {
     private static final long CHECK_MS = 1000;
     private static final long T0 = SystemClock.elapsedRealtime();
 
-    private static RuntimeShader arrowShader;
-    private static RuntimeShader bgShader;
+    private static RuntimeShader shader;
+    private static boolean hasContent;
     private static long mtime = -1;
     private static long lastCheck;
 
@@ -46,57 +49,44 @@ public class BackArrowHook implements IXposedHookLoadPackage {
             protected void beforeHookedMethod(MethodHookParam p) {
                 try {
                     View v = (View) p.thisObject;
-                    Paint arrow = (Paint) XposedHelpers.getObjectField(v, "arrowPaint");
-                    Paint bg = (Paint) XposedHelpers.getObjectField(v, "arrowBackgroundPaint");
                     if (!live()) {
-                        arrow.setShader(null);
-                        bg.setShader(null);
+                        v.setRenderEffect(null);
                         return;
                     }
-                    float t = ((SystemClock.elapsedRealtime() - T0) % 3_600_000L) / 1000f;
-                    apply(arrowShader, arrow, t, v);
-                    apply(bgShader, bg, t, v);
+                    shader.setFloatUniform("iTime", ((SystemClock.elapsedRealtime() - T0) % 3_600_000L) / 1000f);
+                    shader.setFloatUniform("iResolution", v.getWidth(), v.getHeight());
+                    v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "iContent"));
+                    v.postInvalidateOnAnimation();
                 } catch (Throwable t) {
                     Log.w(TAG, "back arrow draw hook failed", t);
                 }
             }
         });
-        Log.i(TAG, "back arrow: hooked BackPanel.onDraw");
-    }
-
-    private static void apply(RuntimeShader s, Paint paint, float t, View v) {
-        int c = paint.getColor();
-        s.setFloatUniform("iTime", t);
-        s.setFloatUniform("iResolution", v.getWidth(), v.getHeight());
-        s.setFloatUniform("iColor",
-                ((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f,
-                ((c >>> 24) & 0xFF) / 255f);
-        paint.setShader(s);
+        Log.i(TAG, "back arrow: hooked BackPanel.onDraw (RenderEffect)");
     }
 
     private static synchronized boolean live() {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastCheck < CHECK_MS) return arrowShader != null;
+        if (now - lastCheck < CHECK_MS) return shader != null;
         lastCheck = now;
         long m = FILE.exists() ? FILE.lastModified() : 0;
-        if (m == mtime) return arrowShader != null;
+        if (m == mtime) return shader != null;
         mtime = m;
         if (m == 0) {
-            arrowShader = null;
-            bgShader = null;
+            shader = null;
             Status.write("back_arrow", "OFF no " + FILE + " (stock arrow)");
             return false;
         }
         try {
             String src = new String(Files.readAllBytes(FILE.toPath()), StandardCharsets.UTF_8);
-            arrowShader = new RuntimeShader(src);   // compile-checked; throws on error
-            bgShader = new RuntimeShader(src);
+            if (!src.contains("iContent")) throw new IllegalArgumentException(
+                    "back_arrow.agsl must declare `uniform shader iContent` (v2 is a RenderEffect on the panel)");
+            shader = new RuntimeShader(src);   // compile-checked; throws on error
             Status.write("back_arrow", "OK " + FILE + " (" + src.length() + " chars) " + Status.now());
             Log.i(TAG, "loaded " + FILE + " (" + src.length() + " chars)");
             return true;
         } catch (Throwable t) {
-            arrowShader = null;
-            bgShader = null;
+            shader = null;
             Status.write("back_arrow", "ERROR " + t);
             Log.w(TAG, "cannot load/compile " + FILE + "; stock arrow kept", t);
             return false;
