@@ -1,0 +1,75 @@
+// volume.agsl — RenderEffect on the volume dialog (scope.md 2026-10-23, C2).
+//
+// iContent is the REAL rendered dialog (slider, icon, number, rounded background). Per open
+// one scene (iOpenSeed), held for the whole open: the dialog is sliced into horizontal bands
+// that are shifted / dropped / chroma-split; every level change (iHit resets to 0) is a hard
+// SURGE: for ~150 ms the bands fly apart and the split widens, then they snap back. With
+// music on, beats surge too. Hard cuts on a ~30 Hz tick, never slides.
+//
+// Uniforms set by the module: iResolution, iTime (s), iOpenSeed, iOpenTime (s), iLevel (0..1),
+// iHit (s since level change, 99 = none), iHitDir (+1 / -1), iBeatOn, iBeatPhase.
+
+uniform shader iContent;
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iOpenSeed;
+uniform float iOpenTime;
+uniform float iLevel;
+uniform float iHit;
+uniform float iHitDir;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+
+float hash11(float n) {
+    return fract(sin(n * 127.1) * 43758.5453);
+}
+
+float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+vec4 main(vec2 p) {
+    float tick = floor(iTime * 30.0);
+    float scene = floor(iOpenSeed * 3.0);               // 0 tears, 1 chroma-heavy, 2 sparse+flung
+
+    // --- energy: opening hit, level hits, beats ---------------------------------
+    float openSurge = exp(-iOpenTime * 7.0);
+    float hitSurge = exp(-iHit * 8.0);
+    float beatSurge = iBeatOn * exp(-iBeatPhase * 6.0) * 0.8;
+    float surge = clamp(openSurge + hitSurge + beatSurge, 0.0, 1.5);
+
+    // --- bands -----------------------------------------------------------------
+    float bandH = (scene == 2.0 ? 14.0 : 6.0) + 5.0 * hash11(tick * 0.37);
+    float row = floor(p.y / bandH);
+    float idle = (scene == 2.0) ? 0.18 : 0.35;             // fraction of bands moved at rest
+    float moved = step(1.0 - idle - 0.5 * surge, hash11(row * 0.9 + tick * 1.3));
+    float amp = mix(3.0, 12.0, hash11(row + tick)) + 70.0 * surge;
+    float shift = (hash11(row * 2.3 + tick * 0.7) - 0.5) * 2.0 * amp * moved;
+    // the surge throws bands in the direction the level went
+    shift += iHitDir * hitSurge * 30.0 * moved;
+    float fling = step(0.96 - 0.1 * surge, hash11(row * 3.1 + tick * 0.4))
+                * (hash11(row * 5.0 + tick) - 0.5) * 160.0;
+    float keep = step(0.06 + 0.12 * surge, hash11(row * 1.7 + tick * 3.1));
+    vec2 q = p + vec2(shift + fling, 0.0);
+
+    // --- chroma split of the real content ----------------------------------------
+    float ca = (scene == 1.0 ? 5.0 : 2.0) + 14.0 * surge;
+    half4 sG = iContent.eval(q);
+    half4 sR = iContent.eval(q + vec2(ca, 0.0));
+    half4 sB = iContent.eval(q - vec2(ca, 0.0));
+    float lr = max(sR.r, max(sR.g, sR.b));
+    float lb = max(sB.r, max(sB.g, sB.b));
+    vec3 col = sG.rgb;
+    col += vec3(1.0, 0.08, 0.45) * lr * 0.8 * (1.0 - sG.a);
+    col += vec3(0.05, 1.0, 0.95) * lb * 0.8 * (1.0 - sG.a);
+    float a = max(sG.a, max(sR.a, sB.a) * 0.85);
+
+    // --- flicker, flash on hit (no fine grain: user 2026-10-23 "looks like dust") ---
+    float flash = step(0.5, hitSurge) * step(0.5, hash11(tick));
+    col = mix(col, vec3(a), flash * 0.5);
+    float gate = step(0.05 + 0.08 * surge, hash11(tick * 2.1));
+
+    a *= keep * gate;
+    col = min(col, vec3(a)) * keep * gate;
+    return vec4(col, a);
+}

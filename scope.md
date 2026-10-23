@@ -132,3 +132,50 @@ All three looks from the previous entry are approved on the real screen. Snapsho
 Still open (housekeeping, not looks): after the next reboot, confirm `status/hooks_android.txt`
 appears (screen-off hook now served by shaderfx) and then uninstall the four old module APKs
 (`dev.marx.qsshader`, `dev.marx.ripplelive`, `dev.marx.backarrow`, `dev.marx.colorfademod`).
+
+## 2026-10-23 — more spots: volume dialog LIVE (untested on screen), status bar next
+
+User: "can we maybe have a look if we can tackle a few additional ones from that list?" and
+"is the status bar fair game too?" Checked in the tree + the phone's dex:
+
+- **C1 screen-on via ColorFade: impossible here.** `DisplayPowerController` in this Android has
+  no `mColorFadeOnAnimator` at all; the only screen-on surface is SystemUI's `LightRevealScrim`
+  (a View drawing a RadialGradient rect; it cannot see content, so a synthetic black mask with
+  a glitchy front). Planned after the status bar.
+- **C2 volume dialog: LIVE as `volume.agsl` (`VolumeFx`).** The ROM runs the NEW dialog
+  (`volume.dialog.VolumeDialog`, Compose slider), the legacy `VolumeDialogImpl` is not in the
+  dex. Hooks `VolumeDialog.onStart/onStop`; RenderEffect on `R.id.volume_dialog`; levels polled
+  from `AudioManager` (music/ring/notification/alarm/call/accessibility), any change = a hit with
+  direction; per-open seed picks one of 3 scenes; surges on open, on hits, on beats. Test:
+  `shaderfx test volume` (volume up/down keys, net level unchanged). Compiles (check PASS);
+  not yet seen on screen (phone dark).
+- **Status bar: yes, fair game**, `statusbar.phone.PhoneStatusBarView` (own window). Rule
+  agreed with the user: EVENT-DRIVEN only, zero frames when idle (it is on screen all day).
+  Bursts (~0.6 s) on: a notification posted (`NotificationListener.onNotificationPosted`),
+  charger plugged/unplugged (ACTION_POWER_CONNECTED/DISCONNECTED), and beats while music plays
+  — beats only if `statusbar.agsl` declares `iBeatPhase` (the shader opts in). Scene: a glitch
+  front sweeping the REAL bar from the event's side (notification icons left, battery right).
+- **B5 chat island**: the expanded panel is a `ComposeView` in its own window
+  (`AxDynamicBarExpandedPanel.overlayView`); a RenderEffect on that view is possible. Later.
+- Fixed in passing: `handleLoadPackage` runs twice in SystemUI (second call has a class loader
+  without SystemUI classes, every findClass fails) — `ShaderFx` now installs once per process.
+
+## 2026-10-23 — volume dialog APPROVED; "no fine grain" is now a rule
+
+User on the volume dialog: "The broad blocks look great. The tiny aspects look a bit like dust
+grain." → the 3×2 px white static flecks were removed from `volume.agsl` and `back_arrow.agsl`,
+and the 2 px bar-edge lines in `charging.agsl` became 6 px. User: "perfect". Rule for every
+surface from here: big hard blocks and bands, nothing finer than ~6 px. Snapshots
+`keep/*-nograin-approved-20261023.agsl`.
+
+## 2026-10-23 — status bar LIVE (`statusbar.agsl`, `StatusBarFx`), awaiting the user's eyes
+
+Hooks: `PhoneStatusBarView` constructors (attach), `NotificationListener.onNotificationPosted`
+(event 0), ACTION_POWER_CONNECTED/DISCONNECTED receiver (event 1), BeatSource beat-count
+changes (event 2, only while the shader declares `iBeatPhase`; BeatSource stays active for the
+bar then, 500 ms file poll + a 100 ms main-thread check while a song plays). Bursts: 0.7 s /
+0.9 s / 0.22 s, Choreographer loop only inside a burst, `setRenderEffect(null)` after. Shader:
+a front sweeping the real bar from the event's side, bands torn + chroma-split only behind it,
+40 px white-hot front, no grain. Test: `shaderfx test statusbar` (simulated charger via
+`dumpsys battery set ac 1` / `reset`, crops the bar). Compiles (check PASS), attached at
+13:07; not yet seen on screen.

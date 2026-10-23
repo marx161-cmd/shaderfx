@@ -48,9 +48,7 @@ vec4 main(vec2 p) {
     col += vec3(0.05, 1.0, 0.95) * lb * 0.9 * (1.0 - sG.a);
     float a = max(sG.a, max(sR.a, sB.a) * 0.9);
 
-    // --- static flecks inside the shape, hard flicker, rare white flash ------
-    float fleck = step(0.965, hash21(floor(p / vec2(3.0, 2.0)) + tick));
-    col = mix(col, vec3(a), fleck * 0.7);
+    // --- hard flicker, rare white flash (no fine grain: user 2026-10-23 "looks like dust") ---
     float flash = step(0.92, hash11(tick * 0.7));
     col = mix(col, vec3(a), flash * 0.6);
     float gate = step(0.08, hash11(tick * 2.1));

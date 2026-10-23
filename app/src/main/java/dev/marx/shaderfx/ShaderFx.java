@@ -12,11 +12,14 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
  *   com.android.systemui     -> QsShaderHook    (qs_backdrop / qs_post / qs_media / qs_notif)
  *                               RippleHook      (charging.agsl / unlock.agsl)
  *                               BackArrowHook   (back_arrow.agsl)
+ *                               VolumeFx        (volume.agsl, the volume dialog)
+ *                               StatusBarFx     (statusbar.agsl, event bursts on the status bar)
  * Each hook set is the 1:1 port of the module it replaces; a shader that fails to compile
  * leaves that surface stock. status/hooks_<process>.txt proves the hooks are resident.
  */
 public class ShaderFx implements IXposedHookLoadPackage {
     static final String TAG = "ShaderFx";
+    private static boolean sysUiInstalled;
 
     @Override
     public void handleLoadPackage(LoadPackageParam lp) {
@@ -25,10 +28,18 @@ public class ShaderFx implements IXposedHookLoadPackage {
             run("ColorFadeHook", () -> new ColorFadeHook().handleLoadPackage(lp));
             Status.write("hooks_android", "loaded " + Status.now() + " pid=" + Process.myPid());
         } else if ("com.android.systemui".equals(lp.packageName) && lp.isFirstApplication) {
+            // handleLoadPackage runs twice in SystemUI (a second class loader without the
+            // SystemUI classes); install once per process.
+            synchronized (ShaderFx.class) {
+                if (sysUiInstalled) return;
+                sysUiInstalled = true;
+            }
             Log.i(TAG, "loading into SystemUI");
             run("QsShaderHook", () -> new QsShaderHook().handleLoadPackage(lp));
             run("RippleHook", () -> new RippleHook().handleLoadPackage(lp));
             run("BackArrowHook", () -> new BackArrowHook().handleLoadPackage(lp));
+            run("VolumeFx", () -> VolumeFx.install(lp.classLoader));
+            run("StatusBarFx", () -> StatusBarFx.install(lp.classLoader));
             Status.write("hooks_systemui", "loaded " + Status.now() + " pid=" + Process.myPid());
         }
     }

@@ -19,6 +19,8 @@ stock look until the file compiles again. The module writes one status line per 
 | `charging.agsl` | charging ripple | plug the cable, or `cmd statusbar charging-ripple` | AGSL |
 | `unlock.agsl` | unlock ripple | fingerprint, or `cmd statusbar auth-ripple custom 640 2350` | AGSL |
 | `back_arrow.agsl` | gestural back arrow | swipe in from the edge | AGSL |
+| `volume.agsl` | the volume dialog (real dialog torn; surges on every level change and on beats) | press a volume key | AGSL |
+| `statusbar.agsl` | the status bar, event bursts only (notification posted, charger in/out, beats if the shader declares `iBeatPhase`); zero frames idle | plug the cable / get a notification | AGSL |
 | `screen_off.frag` (+ `.vert`) | screen-off fade | lock the screen (fade mode, not while charging) | GLSL ES 1.0 |
 
 Other things in the directory:
