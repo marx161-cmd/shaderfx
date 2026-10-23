@@ -211,3 +211,14 @@ anything moves) — so the knob is the FRAME RATE, not the pixel count. Decision
 - v2 shader: a 7-blob worm (6.5 px discs, hard edges, teal/magenta) patrolling `iGap`; with
   music it jumps to a new spot on every beat and flashes white in the first 12 % of the beat;
   without music it re-targets every 2.6 s. Bursts unchanged.
+
+## 2026-10-23 — status bar v3: the pixel-art CAT replaces the worm ("that worm thing is a bit weird")
+
+User asked for something like Neko / the desktop mascots. `StatusBarFx` now binds
+`statusbar_sprite.png` (live dir, nearest-filtered, hot-reloaded) to `uniform shader iSprite`
+when the shader declares it, with `iSpriteSize`. The sheet is 5 frames of 16×16 facing right
+(walk A, walk B, sit, sleep, jump), generated from ASCII art by `tools/make_cat_sprite.py`
+(edit the art, re-run, `shaderfx push statusbar` sends the sheet along). `statusbar.agsl` v3
+draws it at 2.5× hard pixels inside `iGap`, clipped by the rects: every 6 s walk / sit / sleep
+(two rising z blocks), jump on beats, run with a notification sweep. Idle loop stays 12 fps.
+Live 13:31 (sprite 80×16 bound); not yet seen by the user.

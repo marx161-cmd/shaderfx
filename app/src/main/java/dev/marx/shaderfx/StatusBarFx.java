@@ -4,7 +4,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Rect;
+import android.graphics.Shader;
 import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
 import android.os.Handler;
@@ -37,6 +41,8 @@ import de.robv.android.xposed.XposedHelpers;
  * geometry of what IS there: iRectN + iRects (x, y, w, h of every visible leaf view, clock,
  * icons, chips, battery — up to 24), iCutout (camera hole, x y w h) and iGap (x0, x1 of the
  * widest free horizontal stretch at mid height) for creatures that live in the empty space.
+ * If the shader declares `uniform shader iSprite`, statusbar_sprite.png from the live dir is
+ * bound to it (nearest-filtered, hot-reloaded) with iSpriteSize = its pixel size.
  * Uniforms: iContent, iResolution, iTime, iIdle (1 in the idle loop, 0 in a burst), iEvent,
  * iEventTime, iEventSeed, iLevel (battery 0..1) + the shared beat uniforms.
  */
@@ -66,6 +72,10 @@ final class StatusBarFx implements Choreographer.FrameCallback {
     private final float[] gap = new float[2];
     private final int[] loc = new int[2], barLoc = new int[2];
     private long lastGeom;
+    private static final java.io.File SPRITE = new java.io.File(ShaderFile.DIR, "statusbar_sprite.png");
+    private BitmapShader sprite;
+    private int spriteW, spriteH;
+    private long spriteMtime = -1, spriteCheck;
 
     static void install(ClassLoader cl) {
         Class<?> psbv = XposedHelpers.findClass("com.android.systemui.statusbar.phone.PhoneStatusBarView", cl);
@@ -287,6 +297,30 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         rectN++;
     }
 
+    /** statusbar_sprite.png next to the shaders: a pixel-art sheet the shader samples as iSprite. */
+    private void loadSprite(long now) {
+        if (now - spriteCheck < 1000) return;
+        spriteCheck = now;
+        long m = SPRITE.exists() ? SPRITE.lastModified() : 0;
+        if (m == spriteMtime) return;
+        spriteMtime = m;
+        sprite = null;
+        spriteW = spriteH = 0;
+        if (m == 0) return;
+        try {
+            Bitmap b = BitmapFactory.decodeFile(SPRITE.getPath());
+            if (b == null) throw new IllegalArgumentException("not a bitmap");
+            BitmapShader bs = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            bs.setFilterMode(BitmapShader.FILTER_MODE_NEAREST);   // hard pixels
+            sprite = bs;
+            spriteW = b.getWidth();
+            spriteH = b.getHeight();
+            Log.i(ShaderFx.TAG, "statusbar: sprite " + spriteW + "x" + spriteH);
+        } catch (Throwable t) {
+            Log.w(ShaderFx.TAG, "statusbar: sprite unusable: " + t);
+        }
+    }
+
     private void render(boolean idle) {
         RuntimeShader s = FILE.get();
         if (s == null || !FILE.has("iContent") || !bar.isAttachedToWindow()) {
@@ -295,6 +329,15 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         }
         long now = SystemClock.elapsedRealtime();
         collectGeometry();
+        if (FILE.has("iSprite")) {
+            loadSprite(now);
+            if (sprite == null) {
+                bar.setRenderEffect(null);      // shader wants a sheet that is not there
+                return;
+            }
+            s.setInputShader("iSprite", sprite);
+            FILE.set("iSpriteSize", spriteW, spriteH);
+        }
         FILE.set("iResolution", bar.getWidth(), bar.getHeight());
         FILE.set("iIdle", idle ? 1f : 0f);
         FILE.set("iEvent", eventKind);
