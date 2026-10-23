@@ -192,3 +192,22 @@ stack of 8–18 px bands with hard per-band radius offsets (±18 %), 14 % laggin
 10 % punched open early, and a magenta/cyan fringe band at the rim. Mask only: the scrim sits
 above all content. No scripted test (the wake needs a real finger/button); `shaderfx log`
 shows `reveal: started`. Compiles (check PASS), hook installed 13:09.
+
+## 2026-10-23 — status bar v2: idle worm in the empty space, two frame rates
+
+User: "can we do more with the status bar? a tiny shader shouldn't nuke my battery much, or
+am I misjudging that? … can we only change elements present or can we have something tiny do
+something in the empty space?" Answer given: the shader's size is irrelevant, the cost of an
+animated bar is the composite per frame (the panel cannot drop to its idle refresh while
+anything moves) — so the knob is the FRAME RATE, not the pixel count. Decision:
+- Two rates in `StatusBarFx`: bursts at full rate (< 1 s, events as before) and an IDLE loop at
+  12 fps (`IDLE_FPS`, a Handler, not Choreographer) that only runs while `statusbar.agsl`
+  declares `iIdle`. Delete that uniform → zero frames between events again. Measure over an
+  afternoon if the user wants numbers (batterystats cpu/wakelock lines, not the power profile).
+- Yes to empty space: the RenderEffect covers the whole bar view. The module passes the
+  geometry of what IS there — `iRects[24]`/`iRectN` (visible leaf views: clock, icons, chips,
+  battery), `iCutout` (camera hole), `iGap` (widest free stretch at mid height, recomputed
+  every 500 ms) — so creatures stay in the gaps and never cross text.
+- v2 shader: a 7-blob worm (6.5 px discs, hard edges, teal/magenta) patrolling `iGap`; with
+  music it jumps to a new spot on every beat and flashes white in the first 12 % of the beat;
+  without music it re-targets every 2.6 s. Bursts unchanged.

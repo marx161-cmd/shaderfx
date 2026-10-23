@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Rect;
 import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
 import android.os.Handler;
@@ -11,39 +12,60 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Choreographer;
+import android.view.DisplayCutout;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+
+import java.util.List;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * Status bar (scope.md 2026-10-23): a RenderEffect on PhoneStatusBarView, EVENT-DRIVEN ONLY.
- * The bar is on screen all day, so there are zero frames while idle; an event starts a short
- * burst (Choreographer loop), after which the effect is removed again.
- * Events (iEvent): 0 = notification posted, 1 = charger connected/disconnected, 2 = beat.
- * Beats only if statusbar.agsl declares iBeatPhase (the shader opts in); then a 100 ms poll on
- * the main thread watches BeatSource while a song plays and bursts on every beat.
- * Uniforms: iContent, iResolution, iTime, iEvent, iEventTime (s since), iEventSeed, iLevel
- * (battery %, 0..1, for the charger scene) + the shared beat uniforms.
+ * Status bar (scope.md 2026-10-23): a RenderEffect on PhoneStatusBarView.
+ *
+ * Two rates, both decided by the shader file:
+ *  - BURSTS (full frame rate, < 1 s) on events: iEvent 0 notification posted, 1 charger
+ *    connected/disconnected, 2 beat (only if the shader declares iBeatPhase).
+ *  - IDLE loop at IDLE_FPS (default 12, a tenth of the display's 120 Hz — the cost of an
+ *    animated bar is the composite per frame, not the shader) only if the shader declares
+ *    `iIdle`. Without it the bar costs zero frames between events (the 2026-10-23 rule).
+ *
+ * The shader can paint anywhere in the bar, not only on existing pixels, so it also gets the
+ * geometry of what IS there: iRectN + iRects (x, y, w, h of every visible leaf view, clock,
+ * icons, chips, battery — up to 24), iCutout (camera hole, x y w h) and iGap (x0, x1 of the
+ * widest free horizontal stretch at mid height) for creatures that live in the empty space.
+ * Uniforms: iContent, iResolution, iTime, iIdle (1 in the idle loop, 0 in a burst), iEvent,
+ * iEventTime, iEventSeed, iLevel (battery 0..1) + the shared beat uniforms.
  */
 final class StatusBarFx implements Choreographer.FrameCallback {
     static final ShaderFile FILE = new ShaderFile("statusbar.agsl", "statusbar.txt");
     private static final long BURST_NOTIF_MS = 700, BURST_CHARGER_MS = 900, BURST_BEAT_MS = 220;
     private static final long BEAT_POLL_MS = 100;
+    private static final int IDLE_FPS = 12;
+    static final int MAX_RECTS = 24;
     private static StatusBarFx instance;
 
     private final View bar;
     private final BeatSource beat;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private boolean running;
+    private boolean running;        // burst loop (Choreographer)
+    private boolean idling;         // idle loop (Handler)
     private boolean beatWatch;
     private long burstUntil;
-    private long eventAt;
+    private long eventAt = -1;
     private int eventKind;
     private float eventSeed;
     private double lastBeatCount = -1;
     private float battery = -1f;
+    private final float[] rects = new float[MAX_RECTS * 4];
+    private int rectN;
+    private final float[] cutout = new float[4];
+    private final float[] gap = new float[2];
+    private final int[] loc = new int[2], barLoc = new int[2];
+    private long lastGeom;
 
     static void install(ClassLoader cl) {
         Class<?> psbv = XposedHelpers.findClass("com.android.systemui.statusbar.phone.PhoneStatusBarView", cl);
@@ -102,7 +124,7 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         } catch (Throwable t) {
             Log.w(ShaderFx.TAG, "statusbar: receiver failed", t);
         }
-        main.post(this::beatPoll);
+        main.post(this::watch);
     }
 
     private void detach() {
@@ -112,20 +134,25 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         }
         main.removeCallbacksAndMessages(null);
         stopBurst();
+        idling = false;
+        bar.setRenderEffect(null);
         if (beatWatch) {
             beat.setActive("statusbar", false);
             beatWatch = false;
         }
     }
 
-    /** 100 ms poll: keeps BeatSource alive only while the shader asks for beats. */
-    private void beatPoll() {
-        boolean want = FILE.get() != null && FILE.has("iBeatPhase");
-        if (want != beatWatch) {
-            beat.setActive("statusbar", want);
-            beatWatch = want;
+    /** Slow watcher: file present? beats wanted? idle loop wanted? */
+    private void watch() {
+        RuntimeShader s = FILE.get();
+        boolean wantBeat = s != null && FILE.has("iBeatPhase");
+        boolean wantIdle = s != null && FILE.has("iIdle") && bar.isAttachedToWindow()
+                && bar.getVisibility() == View.VISIBLE;
+        if (wantBeat != beatWatch) {
+            beat.setActive("statusbar", wantBeat);
+            beatWatch = wantBeat;
         }
-        if (want) {
+        if (wantBeat) {
             BeatSource.Frame f = beat.frame();
             if (f.on) {
                 double c = Math.floor(f.count);
@@ -135,15 +162,27 @@ final class StatusBarFx implements Choreographer.FrameCallback {
                 lastBeatCount = -1;
             }
         }
-        main.postDelayed(this::beatPoll, want ? BEAT_POLL_MS : 1000);
+        if (wantIdle && !idling) {
+            idling = true;
+            main.post(this::idleTick);
+        } else if (!wantIdle && idling) {
+            idling = false;
+            if (!running) bar.setRenderEffect(null);
+        }
+        main.postDelayed(this::watch, wantBeat ? BEAT_POLL_MS : 1000);
+    }
+
+    private void idleTick() {
+        if (!idling) return;
+        if (!running) render(true);          // a burst owns the frames while it runs
+        main.postDelayed(this::idleTick, 1000 / IDLE_FPS);
     }
 
     private void event(int kind) {
         if (FILE.get() == null) return;
         long now = SystemClock.elapsedRealtime();
         long len = kind == 0 ? BURST_NOTIF_MS : kind == 1 ? BURST_CHARGER_MS : BURST_BEAT_MS;
-        // a beat never interrupts a notification/charger burst that is still running
-        if (kind == 2 && running && eventKind != 2) return;
+        if (kind == 2 && running && eventKind != 2) return;   // beats never cut a bigger burst
         eventKind = kind;
         eventAt = now;
         eventSeed = (float) Math.random();
@@ -158,31 +197,131 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         if (!running) return;
         running = false;
         Choreographer.getInstance().removeFrameCallback(this);
-        bar.setRenderEffect(null);
+        if (!idling) bar.setRenderEffect(null);
     }
 
-    @Override
-    public void doFrame(long frameTimeNanos) {
-        if (!running) return;
+    /** Geometry of what is in the bar: visible leaf views, the cutout, the widest free gap. */
+    private void collectGeometry() {
         long now = SystemClock.elapsedRealtime();
+        if (now - lastGeom < 500) return;
+        lastGeom = now;
+        rectN = 0;
+        bar.getLocationInWindow(barLoc);
+        walk(bar);
+        for (int i = rectN * 4; i < rects.length; i++) rects[i] = 0f;
+        cutout[0] = cutout[1] = cutout[2] = cutout[3] = 0f;
+        try {
+            WindowInsets wi = bar.getRootWindowInsets();
+            DisplayCutout dc = wi != null ? wi.getDisplayCutout() : null;
+            if (dc != null) {
+                List<Rect> rs = dc.getBoundingRects();
+                for (Rect r : rs) {
+                    if (r.top > bar.getHeight()) continue;
+                    cutout[0] = r.left - barLoc[0];
+                    cutout[1] = r.top - barLoc[1];
+                    cutout[2] = r.width();
+                    cutout[3] = r.height();
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        // widest free stretch at mid height, between occupied rects (cutout counts as occupied)
+        float mid = bar.getHeight() * 0.5f, w = bar.getWidth();
+        float bestX0 = 0f, bestX1 = 0f;
+        float[] xs = new float[(rectN + 1) * 2 + 2];
+        int n = 0;
+        xs[n++] = 0f;
+        for (int i = 0; i < rectN; i++) {
+            float y = rects[i * 4 + 1], h = rects[i * 4 + 3];
+            if (y > mid || y + h < mid) continue;
+            xs[n++] = rects[i * 4];
+            xs[n++] = rects[i * 4] + rects[i * 4 + 2];
+        }
+        if (cutout[2] > 0f) {
+            xs[n++] = cutout[0];
+            xs[n++] = cutout[0] + cutout[2];
+        }
+        xs[n++] = w;
+        java.util.Arrays.sort(xs, 0, n);
+        // free stretches are between consecutive edges that are not inside any rect
+        for (int i = 0; i + 1 < n; i++) {
+            float x0 = xs[i], x1 = xs[i + 1];
+            float cx = (x0 + x1) * 0.5f;
+            if (x1 - x0 < 24f || occupied(cx, mid)) continue;
+            if (x1 - x0 > bestX1 - bestX0) {
+                bestX0 = x0;
+                bestX1 = x1;
+            }
+        }
+        gap[0] = bestX0;
+        gap[1] = bestX1;
+    }
+
+    private boolean occupied(float x, float y) {
+        for (int i = 0; i < rectN; i++) {
+            float rx = rects[i * 4], ry = rects[i * 4 + 1], rw = rects[i * 4 + 2], rh = rects[i * 4 + 3];
+            if (x >= rx && x <= rx + rw && y >= ry && y <= ry + rh) return true;
+        }
+        return cutout[2] > 0f && x >= cutout[0] && x <= cutout[0] + cutout[2];
+    }
+
+    private void walk(View v) {
+        if (rectN >= MAX_RECTS || v.getVisibility() != View.VISIBLE || v.getAlpha() < 0.05f) return;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            if (g.getChildCount() > 0) {
+                for (int i = 0; i < g.getChildCount() && rectN < MAX_RECTS; i++) walk(g.getChildAt(i));
+                return;
+            }
+        }
+        if (v.getWidth() <= 0 || v.getHeight() <= 0) return;
+        if (v instanceof android.widget.TextView && ((android.widget.TextView) v).length() == 0) return;
+        if (v instanceof android.widget.ImageView && ((android.widget.ImageView) v).getDrawable() == null) return;
+        v.getLocationInWindow(loc);
+        int k = rectN * 4;
+        rects[k] = loc[0] - barLoc[0];
+        rects[k + 1] = loc[1] - barLoc[1];
+        rects[k + 2] = v.getWidth();
+        rects[k + 3] = v.getHeight();
+        rectN++;
+    }
+
+    private void render(boolean idle) {
         RuntimeShader s = FILE.get();
-        if (now >= burstUntil || s == null || !FILE.has("iContent") || !bar.isAttachedToWindow()) {
-            stopBurst();
+        if (s == null || !FILE.has("iContent") || !bar.isAttachedToWindow()) {
+            bar.setRenderEffect(null);
             return;
         }
+        long now = SystemClock.elapsedRealtime();
+        collectGeometry();
         FILE.set("iResolution", bar.getWidth(), bar.getHeight());
+        FILE.set("iIdle", idle ? 1f : 0f);
         FILE.set("iEvent", eventKind);
-        FILE.set("iEventTime", (now - eventAt) / 1000f);
+        FILE.set("iEventTime", eventAt < 0 ? 99f : (now - eventAt) / 1000f);
         FILE.set("iEventSeed", eventSeed);
         FILE.set("iLevel", Math.max(0f, battery));
+        FILE.setArray("iRects", rects);
+        FILE.set("iRectN", rectN);
+        FILE.set("iCutout", cutout[0], cutout[1], cutout[2], cutout[3]);
+        FILE.set("iGap", gap[0], gap[1]);
         FILE.setShared(QsShaderHook.shadeFraction(), beat.frame());
         try {
             bar.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "iContent"));
         } catch (Throwable t) {
             Log.w(ShaderFx.TAG, "statusbar: effect failed", t);
+            bar.setRenderEffect(null);
+        }
+    }
+
+    @Override
+    public void doFrame(long frameTimeNanos) {
+        if (!running) return;
+        if (SystemClock.elapsedRealtime() >= burstUntil) {
             stopBurst();
             return;
         }
+        render(false);
         Choreographer.getInstance().postFrameCallback(this);
     }
 }

@@ -42,6 +42,15 @@ final class RevealFx {
         Log.i(ShaderFx.TAG, "reveal: hooked LightRevealScrim.onDraw");
     }
 
+    /** Kotlin properties whose backing field R8 may have dropped (interpolatedRevealAmount is one). */
+    private static float optFloat(View v, String field, float dflt) {
+        try {
+            return XposedHelpers.getFloatField(v, field);
+        } catch (Throwable t) {
+            return dflt;
+        }
+    }
+
     /** @return true when we drew the scrim ourselves. */
     private static boolean draw(View v, Canvas c) {
         float amount = XposedHelpers.getFloatField(v, "revealAmount");
@@ -60,11 +69,11 @@ final class RevealFx {
         FILE.set("iResolution", v.getWidth(), v.getHeight());
         FILE.set("iTime", ((SystemClock.elapsedRealtime() - ShaderFile.T0) % 3_600_000L) / 1000f);
         FILE.set("iReveal", amount);
-        FILE.set("iInterp", XposedHelpers.getFloatField(v, "interpolatedRevealAmount"));
+        FILE.set("iInterp", optFloat(v, "interpolatedRevealAmount", amount));
         FILE.set("iCenter", center.x, center.y);
         FILE.set("iSize", gw, gh);
-        FILE.set("iEndAlpha", XposedHelpers.getFloatField(v, "revealGradientEndColorAlpha"));
-        FILE.set("iStartAlpha", XposedHelpers.getFloatField(v, "startColorAlpha"));
+        FILE.set("iEndAlpha", optFloat(v, "revealGradientEndColorAlpha", 1f));
+        FILE.set("iStartAlpha", optFloat(v, "startColorAlpha", 0f));
         FILE.set("iEndColor", ((endColor >> 16) & 0xFF) / 255f, ((endColor >> 8) & 0xFF) / 255f,
                 (endColor & 0xFF) / 255f, 1f);
         PAINT.setShader(s);
