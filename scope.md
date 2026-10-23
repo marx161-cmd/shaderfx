@@ -121,3 +121,14 @@ All three compile on the real driver (`shaderfx check` PASS 12:53) and are live:
 v1 of each stays in `shaders/keep/` (`back_arrow-paint-tear-20261023.agsl`,
 `charging-corruption-front-20261023.agsl`, `unlock-scar-tear-20261023.agsl`); `shaderfx restore
 <surface> <name>` brings one back. Not yet seen on screen: the phone was dark when they landed.
+
+## 2026-10-23 — back arrow v2, charging v2, unlock v2 APPROVED ("this genuinely looks great")
+
+All three looks from the previous entry are approved on the real screen. Snapshots:
+`keep/back_arrow-rendereffect-tear-approved-20261023.agsl`,
+`keep/charging-scanbars-approved-20261023.agsl`, `keep/unlock-rip-noveil-approved-20261023.agsl`
+(repo and phone `keep/`). Together with screen-off v3 this closes the 2026-10-23 review.
+
+Still open (housekeeping, not looks): after the next reboot, confirm `status/hooks_android.txt`
+appears (screen-off hook now served by shaderfx) and then uninstall the four old module APKs
+(`dev.marx.qsshader`, `dev.marx.ripplelive`, `dev.marx.backarrow`, `dev.marx.colorfademod`).
