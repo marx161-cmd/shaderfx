@@ -1,0 +1,203 @@
+// common.agsl — shared helpers for every qs-shader-live surface (pulled in with
+// `//#include common.agsl`). Palette = the user's keyboard/UI: neon teal + magenta-red on
+// dark teals and blacks.
+const half3 C_TEAL  = half3(0.0, 1.0, 0.573);    // #00FF92
+const half3 C_RED   = half3(1.0, 0.0, 0.302);    // #FF004D
+const half3 C_DEEP  = half3(0.0, 0.086, 0.078);  // dark teal
+const half3 C_BLACK = half3(0.008, 0.016, 0.016);
+
+float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash21(float2 p) {
+    float3 p3 = fract(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// Pixel tearing: horizontal offset (px) for the band containing screen-y `y`. Bands are
+// `bandPx` tall; `rate` = how often the pattern re-rolls per second; `amt` = max offset.
+float tearOffset(float y, float t, float bandPx, float rate, float chance, float amt) {
+    float band = floor(y / bandPx);
+    float roll = floor(t * rate);
+    float on = step(1.0 - chance, hash21(float2(band, roll)));
+    return (hash21(float2(band * 7.31, roll + 3.7)) - 0.5) * 2.0 * amt * on;
+}
+
+// 3x5 pixel glyph of a binary digit (d = 0 or 1); c in [0,1)^2, y down.
+float glyph(float2 c, float d) {
+    if (c.x < 0.0 || c.x >= 1.0 || c.y < 0.0 || c.y >= 1.0) return 0.0;
+    float2 g = floor(c * float2(3.0, 5.0));
+    float zero = (g.x == 0.0 || g.x == 2.0 || g.y == 0.0 || g.y == 4.0) ? 1.0 : 0.0;
+    float one = (g.x == 1.0 || g.y == 4.0 || (g.y == 1.0 && g.x == 0.0)) ? 1.0 : 0.0;
+    return mix(zero, one, d);
+}
+
+// Flickering binary field in screen space. cell = glyph cell size (px); density = share of
+// cells lit; speed = re-rolls per second. Returns 0..1 coverage.
+float binaryField(float2 p, float t, float2 cell, float density, float speed) {
+    float2 id = floor(p / cell);
+    float2 local = fract(p / cell) * float2(1.5, 1.3) - float2(0.2, 0.12);
+    float roll = floor(t * speed + hash21(id) * 7.0);
+    float lit = step(1.0 - density, hash21(id + roll * 0.37));
+    float d = step(0.5, hash21(id * 1.7 + roll));
+    return glyph(local, d) * lit;
+}
+
+// Signed distance to a horizontal bar with pointed (triangle) ends, centred at 0:
+// halfLen = half length of the straight part, halfH = half height.
+float sdTriBar(float2 p, float halfLen, float halfH) {
+    float2 q = abs(p);
+    return max(q.y - halfH, q.x + q.y - (halfLen + halfH));
+}
+
+// Signed distance to the card's rounded rectangle (negative inside), radius `rad` px.
+float sdCard(float2 fc, float2 res, float rad) {
+    float2 q = abs(fc - 0.5 * res) - (0.5 * res - rad);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+}
+
+// 0..1 line coverage for an outline `inset` px inside the rounded edge, `w` px wide.
+float outline(float2 fc, float2 res, float rad, float inset, float w) {
+    return 1.0 - smoothstep(0.0, w, abs(sdCard(fc, res, rad) + inset));
+}
+
+// Same, but only within `len` px of each corner (bracket corners).
+float corners(float2 fc, float2 res, float rad, float inset, float w, float len) {
+    float2 e = min(fc, res - fc);
+    float nearCorner = step(e.x, len + rad) * step(e.y, len + rad);
+    return outline(fc, res, rad, inset, w) * nearCorner;
+}
+
+// Edge line, home look v4 (user 2026-10-18): it must read as LIGHT — no dashes / hard gaps
+// (v3 dashes "make it not read as light anymore"). Solid core, smooth gaussian fall-off toward
+// both ends with a soft brightness ripple near the tips (the "broken" feel, no cuts), a tight
+// core + wide bloom across the line. On the beat the fall-off stretches outward and the bloom
+// swells — the light spreads with a push of energy — then relaxes.
+float noise1(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    return mix(hash11(i), hash11(i + 1.0), f * f * (3.0 - 2.0 * f));
+}
+
+float brokenLine(float along, float L, float across, float start, float len, float seed,
+                 float phase, float on, float t) {
+    float center = (start + 0.5 * len) * L;
+    float H = 0.5 * len * L;
+    float x = abs(along - center);
+    float push = on * exp(-5.0 * phase) + (1.0 - on) * 0.12 * (0.5 + 0.5 * sin(t * 1.1));
+    float solidH = 0.45 * H;
+    float fall = 0.32 * H * (1.0 + 1.1 * push);              // fall-off length, grows on the beat
+    float e = max(x - solidH, 0.0) / fall;
+    float profile = exp(-e * e);
+    // soft ripple toward the tips (smooth, seeded per side so the two ends differ)
+    float sideSeed = seed * 37.0 + step(center, along) * 11.0;
+    float tipW = smoothstep(solidH, solidH + 2.0 * fall, x);
+    float ripple = mix(1.0, 0.35 + 0.65 * noise1(x / 22.0 + sideSeed), tipW);
+    float a2 = across * across;
+    float core = exp(-a2 / 1.2);
+    float bloom = (0.30 + 0.35 * push) * exp(-a2 / 30.0) + 0.10 * push * exp(-a2 / 220.0);
+    float level = 0.32 + 0.70 * push;
+    return (core + bloom) * profile * ripple * level;
+}
+
+// Home look for a card: bottom-edge line + one side line (side chosen by seed), both centred
+// on their edge (user 2026-10-18: "can we center them"); length still varies per card.
+float homeLines(float2 fc, float2 res, float rad, float seed, float phase, float on, float t) {
+    float lenB = 0.45 + 0.35 * hash11(seed * 3.7);
+    float bottom = brokenLine(fc.x - rad, res.x - 2.0 * rad, fc.y - (res.y - 2.0),
+                              0.5 - 0.5 * lenB, lenB, seed, phase, on, t);
+    float right = step(0.5, hash11(seed * 7.3));
+    float sx = mix(2.0, res.x - 2.0, right);
+    float lenS = 0.30 + 0.30 * hash11(seed * 2.3);
+    float side = brokenLine(fc.y - rad, res.y - 2.0 * rad, fc.x - sx,
+                            0.5 - 0.5 * lenS, lenS, seed + 0.5, phase, on, t);
+    return max(bottom, side);
+}
+
+// ---------------------------------------------------------------------------------------
+// Over-apps look v2 (2026-10-18): clean modern cyberpunk UI + rare "is my screen broken?"
+// glitches. All glitch geometry is in SCREEN space (w = screen px, S = screen size), so one
+// fault crosses the backdrop and every card at the same place, like a real panel defect.
+
+// Envelope of a rare event channel: on for `dur` s at the start of some `period` slots
+// (probability `chance`). slotRand = per-event random for placement.
+float gEvent(float t, float period, float chance, float dur, float ch, out float slotRand) {
+    float slot = floor(t / period);
+    slotRand = hash21(float2(slot, ch * 13.7));
+    float on = step(hash21(float2(slot * 1.31, ch)), chance);
+    float local = t - slot * period - hash21(float2(slot, ch + 5.0)) * (period - dur);
+    return on * step(0.0, local) * step(local, dur);
+}
+
+// Block tear: a random rectangle whose content shifts sideways. Returns the x shift (px).
+float glitchShift(float2 w, float t, float2 S) {
+    float r;
+    float e = gEvent(t, 1.9, 0.30, 0.14, 1.0, r);
+    float2 c = float2(hash11(r * 3.1), hash11(r * 7.7)) * S;
+    float2 hs = float2(0.10 + 0.25 * hash11(r * 9.3), 0.004 + 0.02 * hash11(r * 4.1)) * S;
+    float inside = step(abs(w.x - c.x), hs.x) * step(abs(w.y - c.y), hs.y);
+    return e * inside * (hash11(r * 5.5) - 0.5) * 120.0;
+}
+
+// Additive glitch light (premultiplied): dead pixel line, vertical colour bleed, static band.
+half4 glitchAdd(float2 w, float t, float2 S) {
+    half3 c = half3(0.0);
+    float r;
+    // 1. dead horizontal pixel line across the whole screen
+    float e1 = gEvent(t, 2.6, 0.30, 0.22, 2.0, r);
+    float y1 = hash11(r * 2.9) * S.y;
+    float l1 = e1 * (1.0 - smoothstep(0.6, 1.6, abs(w.y - y1)));
+    l1 *= 0.6 + 0.4 * step(0.5, hash21(float2(floor(t * 40.0), 2.0)));   // flicker
+    c += mix(C_TEAL, half3(0.85, 1.0, 0.95), 0.5) * half(l1);
+    // 2. vertical LCD bleed line, magenta-red or green, with a soft wider bleed
+    float e2 = gEvent(t, 4.3, 0.25, 0.55, 3.0, r);
+    float x2 = hash11(r * 6.1) * S.x;
+    float dx = abs(w.x - x2);
+    float l2 = e2 * ((1.0 - smoothstep(0.8, 2.2, dx)) + 0.18 * (1.0 - smoothstep(2.2, 14.0, dx)));
+    c += (hash11(r * 8.8) > 0.5 ? C_RED : C_TEAL) * half(l2 * 0.8);
+    // 3. thin static band
+    float e3 = gEvent(t, 3.4, 0.22, 0.09, 4.0, r);
+    float y3 = hash11(r * 1.7) * S.y;
+    float band = e3 * step(abs(w.y - y3), 3.0 + 9.0 * hash11(r * 2.2));
+    float stat = hash21(floor(w / 2.0) + floor(t * 60.0));
+    c += half3(stat) * half(band * 0.35);
+    float a = clamp(l1 + l2 * 0.6 + band * 0.3, 0.0, 1.0);
+    return half4(c, half(a));
+}
+
+// Chamfered box SDF (top-right + bottom-left corners cut by `cut` px), p from the centre.
+float sdChamfer(float2 p, float2 b, float cut) {
+    float2 q = abs(p) - b;
+    float box = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    float diag = (abs(p.x - p.y) - (b.x + b.y - cut)) * 0.7071;
+    return max(box, diag);
+}
+
+// One card in the over-apps look. fc = card px (after any glitch shift), res = card size,
+// accent = media red / notif teal, kick/bar = beat envelopes, t = time, seed = per card.
+half4 cardUI(float2 fc, float2 res, half3 accent, float kick, float bar, float t, float seed) {
+    float2 p = fc - 0.5 * res;
+    float2 uv = fc / res;
+    half3 col = mix(C_DEEP * 0.9, C_BLACK, half(uv.y));                  // glass
+    float alpha = 0.80;
+    // a slow, faint highlight sweeping down the glass every ~7 s
+    float sweep = exp(-pow((uv.y - fract(t / 7.0 + seed) * 1.4 + 0.2) * 9.0, 2.0));
+    col += C_TEAL * half(0.035 * sweep);
+    // chamfered frame inset 5 px, thin + crisp
+    float d = sdChamfer(p, 0.5 * res - 5.0, 16.0);
+    float frame = 1.0 - smoothstep(0.4, 1.2, abs(d));
+    col += mix(C_TEAL * 0.35, accent, 0.35) * half(frame * (0.45 + 0.25 * kick));
+    // accent tab: short triangle-ended bar riding the top frame, left third
+    float2 tp = fc - float2(res.x * 0.16, 5.0);
+    float tab = 1.0 - smoothstep(0.0, 1.0, sdTriBar(tp, res.x * 0.09, 1.6));
+    col += accent * half(tab * (0.65 + 0.6 * kick + 0.3 * bar));
+    // tiny status pips, bottom-right, one lights on the downbeat
+    float2 pip = fc - float2(res.x - 22.0, res.y - 12.0);
+    float pips = 0.0;
+    for (int k = 0; k < 3; k++) {
+        float2 q = pip + float2(float(k) * 7.0, 0.0);
+        float on = (k == 0) ? (0.35 + 0.65 * bar) : 0.25;
+        pips += on * (1.0 - smoothstep(1.0, 1.8, max(abs(q.x), abs(q.y))));
+    }
+    col += accent * half(pips * 0.8);
+    return half4(col * half(alpha), half(alpha));
+}

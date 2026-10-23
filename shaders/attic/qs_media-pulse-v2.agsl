@@ -1,0 +1,37 @@
+// media-pulse-v2.agsl — stronger media card shader (2026-10-18). v1 was invisible on
+// Iconify-blurred art (3.5 % zoom). Warps the real art (iArt):
+//  beat:   ~8 % zoom punch + brightness kick + red edge glow, teal on the downbeat
+//  idle:   a slow diagonal light sweep + gentle breathing, so the card is never dead
+uniform shader iArt;
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+uniform float iBarPhase;
+
+half4 main(float2 fc) {
+    float2 c = 0.5 * iResolution;
+    float kick = iBeatOn * exp(-6.0 * iBeatPhase);
+    float bar  = iBeatOn * exp(-3.5 * iBarPhase);
+    float idle = 1.0 - iBeatOn;
+
+    float zoom = 1.0 - 0.08 * kick - idle * 0.015 * (0.5 + 0.5 * sin(iTime * 0.9));
+    float2 p = c + (fc - c) * zoom;
+    float2 dir = normalize(fc - c + 1e-3);
+    float split = 10.0 * kick;
+    half4 base = iArt.eval(p);
+    half3 col = half3(iArt.eval(p + dir * split).r, base.g, iArt.eval(p - dir * split).b);
+
+    col *= half(1.0 + 0.35 * kick);                          // brightness kick
+
+    float2 q = abs(fc - c) / c;
+    float edge = smoothstep(0.70, 1.0, max(q.x, q.y));
+    col += half3(1.0, 0.0, 0.302) * half(0.45 * kick * edge);   // red edge on every beat
+    col += half3(0.0, 1.0, 0.573) * half(0.55 * bar * edge);    // teal on the downbeat
+
+    // Idle sweep: a soft band drifting across the card every ~6 s.
+    float s = fract(iTime / 6.0) * 2.6 - 0.8;
+    float band = exp(-pow(((fc.x / iResolution.x) - s + (fc.y / iResolution.y) * 0.4) * 6.0, 2.0));
+    col += half3(1.0, 0.2, 0.45) * half(0.18 * idle * band);
+    return half4(col, base.a);
+}

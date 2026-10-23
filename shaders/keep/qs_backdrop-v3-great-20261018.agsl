@@ -1,0 +1,25 @@
+// backdrop-cyber2.agsl — shade backdrop over apps, v2 (2026-10-18): near-plain dark, a
+// barely-there grid, slow depth gradient; the only "event" is the shared rare glitch layer.
+uniform float2 iResolution;
+uniform float2 iOrigin;
+uniform float2 iScreen;
+uniform float iTime;
+uniform float iShade;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+//#include qs_common.agsl
+
+half4 main(float2 fc) {
+    float2 w = iOrigin + fc;
+    float shift = glitchShift(w, iTime, iScreen);
+    float2 f = fc + float2(shift, 0.0);
+    float2 uv = f / iResolution;
+    half3 col = mix(C_DEEP * 0.55, C_BLACK, half(smoothstep(0.0, 0.9, uv.y)));
+    float2 g = abs(fract(f / 64.0) - 0.5);
+    col += C_TEAL * half((1.0 - smoothstep(0.0, 0.02, min(g.x, g.y))) * 0.025);
+    col *= half(1.0 - 0.25 * length(uv - 0.5));                          // soft vignette
+    half4 gl = glitchAdd(w, iTime, iScreen);
+    col += gl.rgb;
+    float a = smoothstep(0.0, 0.35, iShade);
+    return half4(col * half(a), half(a));
+}

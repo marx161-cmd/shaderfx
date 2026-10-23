@@ -1,0 +1,58 @@
+// notif-cyber.agsl — notification cards (2026-10-18, first test).
+// iHome = 1 (wallpaper behind): transparent card, legibility shading pooled behind the text
+//   side, one thin teal outline that brightens on the beat, red corner brackets on the bar.
+// iHome = 0 (over apps): full cyberpunk — dark-teal glass, scanlines, a flickering binary
+//   field, the long triangle-ended bar on the top edge, pixel tearing, neon outline.
+// Patterns use screen space (iOrigin + fc), so they continue from card to card.
+uniform float2 iResolution;
+uniform float2 iOrigin;
+uniform float2 iScreen;
+uniform float iSeed;
+uniform float iTime;
+uniform float iRadius;
+uniform float iHome;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+uniform float iBarPhase;
+//#include qs_common.agsl
+
+half4 home(float2 fc, float kick, float bar) {
+    // Minimal faint linework only (user 2026-10-18): broken bottom-edge piece + one random
+    // side, teal-green, pulsing on the beat. Nothing else — the backdrop stays visible.
+    float a = homeLines(fc, iResolution, iRadius, iSeed, iBeatPhase, iBeatOn, iTime)
+              * (1.0 + 0.25 * bar);
+    return half4(C_TEAL * half(a), half(a));
+}
+
+half4 away(float2 fc, float kick, float bar) {
+    float2 world = iOrigin + fc;
+    float tear = tearOffset(world.y, iTime, 14.0, 9.0, 0.10 + 0.25 * kick, 22.0);
+    float2 f = float2(fc.x + tear, fc.y);
+    float2 w = float2(world.x + tear, world.y);
+    float2 uv = f / iResolution;
+
+    half3 col = mix(C_BLACK, C_DEEP, half(0.55 + 0.45 * (1.0 - uv.y)));
+    col *= half(0.85 + 0.15 * step(0.5, fract(w.y / 3.0)));            // scanlines
+    // binary field, mostly on the right so text stays clean
+    float bin = binaryField(w, iTime, float2(9.0, 14.0), 0.18 + 0.30 * kick, 7.0);
+    col += C_TEAL * half(bin * 0.22 * smoothstep(0.45, 1.0, uv.x));
+    // long bar with triangle ends along the top edge, sweeping on the bar phase
+    float2 bp = f - float2(iResolution.x * 0.5, 7.0);
+    float tb = sdTriBar(bp, iResolution.x * 0.32, 2.5);
+    float sweep = smoothstep(0.08, 0.0, abs(uv.x - fract(iBarPhase + iSeed)));
+    col += C_TEAL * half((1.0 - smoothstep(0.0, 1.2, tb)) * (0.55 + 0.45 * kick));
+    col += C_RED * half((1.0 - smoothstep(0.0, 1.2, tb)) * sweep);
+    // neon outline + glow, red accent block on tear rows
+    float ln = outline(f, iResolution, iRadius, 1.5, 1.6);
+    float glow = outline(f, iResolution, iRadius, 1.5, 9.0);
+    col += C_TEAL * half(ln * (0.6 + 0.4 * kick) + glow * 0.10);
+    col += C_RED * half(step(0.5, abs(tear)) * 0.18);
+    col += C_RED * half(0.10 * bar);
+    return half4(col, 0.92);
+}
+
+half4 main(float2 fc) {
+    float kick = iBeatOn * exp(-6.0 * iBeatPhase);
+    float bar = iBeatOn * exp(-3.5 * iBarPhase);
+    return iHome > 0.5 ? home(fc, kick, bar) : away(fc, kick, bar);
+}

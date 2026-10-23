@@ -1,0 +1,73 @@
+// ripple-live — replacement AGSL for SystemUI's RippleShader (scope.md 2026-10-23).
+//
+// No ring, no dots, no sparkle. The expanding size the framework gives us is used as a
+// CORRUPTION FRONT: inside it the surface breaks into horizontal slice tears and block
+// noise, with a ragged pixel edge and a hard ~30 Hz flicker. It reads as "the screen glitched
+// outward from here", not as a decorative circle.
+//
+// Used by the charging ripple and the unlock ripple. in_time is milliseconds.
+
+uniform vec2 in_center;
+uniform vec2 in_size;
+uniform float in_cornerRadius;
+uniform float in_thickness;
+uniform float in_time;
+uniform float in_distort_radial;
+uniform float in_distort_xy;
+uniform float in_fadeSparkle;
+uniform float in_fadeFill;
+uniform float in_fadeRing;
+uniform float in_blur;
+uniform float in_pixelDensity;
+layout(color) uniform vec4 in_color;
+uniform float in_sparkle_strength;
+
+float hash11(float n) {
+    return fract(sin(n * 127.1) * 43758.5453);
+}
+
+float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+vec4 main(vec2 p) {
+    float tick = floor(in_time / 33.0);          // ~30 Hz glitch clock
+
+    vec2 q = p - in_center;
+    float dist = length(q);
+    float ang = atan(q.y, q.x + 1e-4);
+    float front = 0.5 * max(in_size.x, in_size.y);
+
+    // ragged leading edge: the front is made of pixel steps, not a smooth circle
+    float ragged = (hash11(floor(ang * 26.0) + tick * 1.7) - 0.5) * 22.0;
+    float inside = 1.0 - smoothstep(front - 30.0, front + ragged, dist);
+
+    // --- horizontal slice tears --------------------------------------------
+    float slice = floor(p.y / 14.0);
+    float tear = step(0.82, hash11(slice * 1.7 + tick * 3.1));
+    float sx = (hash11(slice * 0.9 + tick * 1.3) - 0.5) * 36.0 * tear;
+
+    // --- block corruption inside the front ---------------------------------
+    vec2 cp = p + vec2(sx, 0.0);
+    vec2 cell = floor(cp / vec2(22.0, 12.0));
+    float on = step(0.90, hash21(cell + tick * 2.3));
+    float kind = hash21(cell * 1.7 + tick);
+
+    vec3 col = in_color.rgb;
+    col = mix(col, vec3(1.0), step(0.62, kind) * 0.55);
+    col = mix(col, vec3(1.0, 0.06, 0.35), step(0.86, kind) * 0.55);
+    col = mix(col, vec3(0.05, 1.0, 0.9), step(0.94, kind) * 0.35);
+
+    // static flecks, tied to the SAME grid (no free-floating dots)
+    float fleck = step(0.985, hash21(floor(p / vec2(5.0, 3.0)) + tick));
+    col = mix(col, vec3(1.0), fleck * 0.5);
+
+    // --- hard flicker / blackout -------------------------------------------
+    float gate = step(0.20, hash11(tick * 2.1));
+
+    // whichever fade the framework is driving (ring or fill) makes it visible
+    float fade = max(in_fadeFill, in_fadeRing);
+    float a = inside * on * fade * in_color.a * gate;
+
+    return vec4(col * a, a);
+}

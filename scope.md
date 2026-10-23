@@ -1,0 +1,86 @@
+# shaderfx — scope.md
+
+Append-only. New decisions get a new dated entry; never edit or delete an old one.
+
+## 2026-10-23 — one module for every phone shader surface, with the testing built in
+
+**Why (user, 2026-10-23, from the bus):** "could we maybe set up a unified module that allows for
+easier access, has all of the different shaders at one spot and also takes over the testing bc
+my memory already isnt the best and this is getting a bit scattered". Until today the phone's
+LSPosed shader surfaces were four separate modules with four live directories, four status-file
+conventions and four ways of testing:
+
+| surface | old module | old live file |
+|---|---|---|
+| QS backdrop / post glitch / media card / notification cards | `qs-shader-live` (`dev.marx.qsshader`) | `/data/local/tmp/qs_shader/{backdrop,post,media,notif,common}.agsl` |
+| charging ripple + unlock ripple | `ripple-live` (`dev.marx.ripplelive`) | `/data/local/tmp/ripple_shader/{ripple,unlock}.agsl` |
+| gestural back arrow | `back-arrow-live` (`dev.marx.backarrow`) | `/data/local/tmp/back_arrow/arrow.agsl` |
+| screen-off fade (ColorFade, system_server) | `colorfade-live` (`dev.marx.colorfademod`) | `/data/local/tmp/color_fade_{frag,vert}.glsl` |
+
+**What:** `shaderfx` (`dev.marx.shaderfx`), one LSPosed module scoped to `com.android.systemui`
+**and** `android` (system_server), containing the four hook sets **ported 1:1** (same classes,
+same hook points, same safety rules: a shader that fails to compile falls back to stock, never
+to black, never crashes). The port changes paths and names only; every look stays exactly what
+is live today, so "did the merge break anything" can be answered before any look work starts.
+
+**One live directory on the phone: `/data/local/tmp/shaderfx/`** (mode 0777, writable from
+Termux, adb shell and SystemUI alike):
+
+| file | surface | language | trigger to see it |
+|---|---|---|---|
+| `qs_backdrop.agsl` | shade backdrop (over apps only) | AGSL | open the shade over an app |
+| `qs_post.agsl` | the big glitch snapshot on the whole shade | AGSL | same |
+| `qs_media.agsl` | media card | AGSL | same, with music |
+| `qs_notif.agsl` | notification cards | AGSL | same |
+| `qs_common.agsl` | shared helpers (`//#include qs_common.agsl`) | AGSL | — |
+| `charging.agsl` | charging ripple | AGSL | plug in, or `cmd statusbar charging-ripple` |
+| `unlock.agsl` | unlock ripple | AGSL | fingerprint, or `cmd statusbar auth-ripple custom X Y` |
+| `back_arrow.agsl` | gestural back arrow | AGSL | swipe from the edge |
+| `screen_off.frag` + `screen_off.vert` | screen-off fade | GLSL ES 1.0 | lock the screen (fade mode) |
+| `status/<surface>.txt` | written by the module on every (re)load: `OK …` or the compile error | — | `shaderfx status` |
+| `status/hooks_systemui.txt`, `status/hooks_android.txt` | proof that the hooks are loaded in that process (pid + time) | — | same |
+| `beat/` | the QS song maps + go clock (`index.json`, `maps/`, `go.txt`, `beat_offset_ms.txt`, `status.txt`) — moved from `qs_shader/` | — | — |
+| `keep/` | approved restore set, one file per surface | — | `shaderfx restore` |
+| `README.md` | the same table, for on-device editing | — | — |
+
+`/data/local/tmp/qs_shader` becomes a symlink to `shaderfx/beat` so the two comrade scripts that
+write there (`~/bin/beatmaps-sync-pixel`, `~/bin/shader-go-signal`) keep working; both are
+repointed to the new path as well.
+
+**Testing lives in `~/bin/shaderfx` on comrade** (ops repo), one command per question the user
+keeps having to re-derive:
+
+- `shaderfx status` — per surface: live file vs repo `shaders/live/`, the module's status line,
+  hooks loaded or not, which LSPosed modules are enabled.
+- `shaderfx push <surface> [file]` — push a file to the live slot, wait for the module's status
+  line, print it (OK / error). Default file = repo `shaders/live/<surface>`.
+- `shaderfx check` — run the on-device `CheckActivity`: compiles every `.agsl` with
+  `RuntimeShader` and `screen_off.frag/.vert` with the real EGL/GLES driver, result in
+  `status/check.txt` and logcat `ShaderFxCheck`.
+- `shaderfx test <surface>` — trigger the surface (the commands in the table), screen-record it,
+  pull, build a contact sheet in `~/builds/android/android-mods/shaderfx/captures/`. The
+  screen-off fade is rendered **offline** on comrade with glslViewer and the real ColorFade
+  opacity/gamma curve (never puts the phone to sleep).
+- `shaderfx keep <surface> [name]` / `shaderfx restore <surface> [name]` — snapshot / restore.
+- `shaderfx off <surface>` / `on <surface>` — rename the live file away / back (stock look).
+- `shaderfx log` — the module's logcat tags.
+
+**Repo layout:** `app/` (the module), `shaders/live/` (exactly what is live, same names as the
+phone), `shaders/keep/` (approved snapshots with dates), `shaders/attic/` (rejected / older
+candidates from the four old modules, kept for reference), `captures/` (test output, ignored by
+git), `README.md` (the operator doc; a copy goes to the phone).
+
+**Switch-over plan:** build + install `shaderfx`, create the live dir with the current live
+files, enable it in LSPosed with scope `android` + `com.android.systemui`, disable the four old
+modules, restart SystemUI → the SystemUI surfaces switch immediately. The screen-off hook lives
+in system_server, so it switches at the **next reboot**; until then the old `colorfade-live`
+hook keeps serving `/data/local/tmp/color_fade_frag.glsl`, and `shaderfx push screen_off`
+writes both paths. Old module APKs stay installed (disabled) until the unified one has survived
+a reboot, then they are uninstalled.
+
+**Not in this module:** SpectreBoard's keyboard shader (lives in SpectreBoard's own repo, it is
+not a hook), ShaderEditor wallpapers, Iconify settings (never touched, standing rule).
+
+**Order after the switch:** the look fixes from the 2026-10-23 review, in this order: back arrow
+(RenderEffect on the panel, tear + chroma on the real arrow), charging ripple (big hard events,
+no confetti), unlock (no opaque veil, wide bright tear edges). Each is a dated entry here.

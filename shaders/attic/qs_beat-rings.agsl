@@ -1,0 +1,48 @@
+// beat-rings.agsl — qs-shader-live test shader (2026-10-18).
+// Concentric moire rings in the shade's red/teal. Idle: slow breathing drift.
+// With a cached beat map (iBeatOn = 1): a ring wave launches from the centre on every
+// beat, the downbeat of each bar hits harder and flashes the teal.
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iShade;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+uniform float iBarPhase;
+
+const half3 RED  = half3(1.0, 0.0, 0.302);   // #FF004D
+const half3 TEAL = half3(0.0, 1.0, 0.573);   // #00FF92
+const half3 BG   = half3(0.020, 0.004, 0.010);
+
+half4 main(float2 fc) {
+    float2 uv = (fc - 0.5 * iResolution) / iResolution.y;   // centre, height = 1
+    float r = length(uv);
+
+    // Beat envelopes: sharp attack at phase 0, exponential decay.
+    float kick = iBeatOn * exp(-6.0 * iBeatPhase);
+    float bar  = iBeatOn * exp(-4.0 * iBarPhase);
+
+    // Fine moire rings, slowly drifting; the beat pushes them outward.
+    float drift = iTime * 0.08 + iBeatOn * (iBeatPhase * 0.25);
+    float fine = 0.5 + 0.5 * cos(6.2831 * (r * 38.0 - drift * 6.0));
+    fine = pow(fine, 6.0);
+
+    // One travelling wave per beat: radius grows with phase.
+    float front = iBeatPhase * 1.1;
+    float wave = iBeatOn * exp(-pow((r - front) * 9.0, 2.0)) * (1.0 - iBeatPhase);
+
+    // Idle breathing when no map drives.
+    float breathe = (1.0 - iBeatOn) * (0.5 + 0.5 * sin(iTime * 0.7));
+
+    float vignette = smoothstep(1.1, 0.15, r);
+    float ringAmt = fine * (0.10 + 0.35 * kick + 0.12 * breathe) * vignette;
+
+    half3 col = BG;
+    col += RED * half(ringAmt);
+    col += RED * half(wave * 0.55);
+    col += TEAL * half(bar * 0.35 * fine * vignette + bar * wave * 0.4);
+    col += RED * half(0.06 * kick * vignette);
+
+    // Fade in with the shade so the first pixels of the pull-down are not a hard cut.
+    float a = smoothstep(0.0, 0.35, iShade);
+    return half4(col * half(a), half(a));
+}

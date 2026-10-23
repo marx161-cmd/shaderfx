@@ -1,0 +1,35 @@
+// media-cyber.agsl — media card without album art (2026-10-18, first test). iArt is declared
+// (required by the effect) but never sampled: the card is ours.
+// iHome = 1: transparent with legibility shading + thin outline + beat brackets.
+// iHome = 0: cyberpunk deck: dark glass, binary field, a beat "equaliser" of triangle bars
+//   along the bottom, tearing, neon frame.
+uniform shader iArt;
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iRadius;
+uniform float2 iOrigin;
+uniform float2 iScreen;
+uniform float iHome;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+uniform float iBarPhase;
+//#include qs_common.agsl
+
+half4 main(float2 fc) {
+    float kick = iBeatOn * exp(-6.0 * iBeatPhase);
+    float bar = iBeatOn * exp(-3.5 * iBarPhase);
+    float2 uv = fc / iResolution;
+    if (iHome > 0.5) {
+        // Minimal faint linework, magenta-red, pulsing on the beat (user 2026-10-18).
+        float a = homeLines(fc, iResolution, iRadius, 0.61, iBeatPhase, iBeatOn, iTime)
+                  * (1.0 + 0.25 * bar);
+        return half4(C_RED * half(a), half(a));
+    }
+    // Over-apps v2: clean cyberpunk card, red accent, + rare screen-space glitches.
+    float2 w = iOrigin + fc;
+    float shift = glitchShift(w, iTime, iScreen);
+    half4 ui = cardUI(fc + float2(shift, 0.0), iResolution, C_RED, kick, bar, iTime, 0.37);
+    if (abs(shift) > 0.5) ui.rgb = half3(ui.r * 1.4, ui.g * 0.8, ui.b * 1.3);
+    half4 g = glitchAdd(w, iTime, iScreen);
+    return half4(ui.rgb + g.rgb, max(ui.a, g.a));
+}

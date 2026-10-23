@@ -1,0 +1,36 @@
+// media-pulse.agsl — qs-shader-live media card test shader (2026-10-18).
+// Warps the REAL album art (iArt = the card's own rendered content): a small zoom punch on
+// every beat, a red/teal channel split that rides the kick, a teal edge glow on the
+// downbeat. Idle (no beat map): a slow, barely-there breathing zoom.
+uniform shader iArt;
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+uniform float iBarPhase;
+
+half4 main(float2 fc) {
+    float2 c = 0.5 * iResolution;
+    float kick = iBeatOn * exp(-7.0 * iBeatPhase);
+    float bar  = iBeatOn * exp(-4.0 * iBarPhase);
+    float idle = (1.0 - iBeatOn) * 0.006 * sin(iTime * 0.8);
+
+    float zoom = 1.0 - 0.035 * kick - idle;          // < 1 = punch in
+    float2 p = c + (fc - c) * zoom;
+
+    // Channel split along the radial direction, in pixels.
+    float2 dir = normalize(fc - c + 1e-3);
+    float split = 6.0 * kick;
+    half4 base = iArt.eval(p);
+    half r = iArt.eval(p + dir * split).r;
+    half b = iArt.eval(p - dir * split).b;
+    half3 col = half3(r, base.g, b);
+
+    // Downbeat: teal glow hugging the card edge.
+    float2 q = abs(fc - c) / c;                      // 0 centre .. 1 edge
+    float edge = smoothstep(0.80, 1.0, max(q.x, q.y));
+    col += half3(0.0, 1.0, 0.573) * half(0.35 * bar * edge);
+    // Kick: slight red lift.
+    col += half3(1.0, 0.0, 0.302) * half(0.08 * kick);
+    return half4(col, base.a);
+}

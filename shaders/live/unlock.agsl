@@ -1,0 +1,100 @@
+// unlock.agsl — the UNLOCK ripple only (selected by the hook from the AuthRippleView stack).
+//
+// User 2026-10-23: "start with a glitch scar and tear it open".
+//
+// A ragged scar appears at the fingerprint sensor, then TEARS OPEN: the overlay splits and
+// the gap is fully transparent, so the real screen shows through the opening. Only the torn
+// edges are drawn — broken, chromatic-split, static-lit — plus junk near the edge. The middle
+// of the tear is never painted.
+//
+// RIPPLE_ANIMATION_DURATION is 800 ms, and in_time is milliseconds.
+
+uniform vec2 in_center;
+uniform vec2 in_size;
+uniform float in_cornerRadius;
+uniform float in_thickness;
+uniform float in_time;
+uniform float in_distort_radial;
+uniform float in_distort_xy;
+uniform float in_fadeSparkle;
+uniform float in_fadeFill;
+uniform float in_fadeRing;
+uniform float in_blur;
+uniform float in_pixelDensity;
+layout(color) uniform vec4 in_color;
+uniform float in_sparkle_strength;
+
+float hash11(float n) {
+    return fract(sin(n * 127.1) * 43758.5453);
+}
+
+float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise1s(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    return mix(hash11(i), hash11(i + 1.0), f * f * (3.0 - 2.0 * f));
+}
+
+vec4 main(vec2 p) {
+    float tick = floor(in_time / 33.0);              // ~30 Hz glitch clock
+    float prog = clamp(in_time / 800.0, 0.0, 1.0);   // RIPPLE_ANIMATION_DURATION
+    // SNAP it open: the rip is done in ~190 ms, then holds, then closes hard.
+    float rip = smoothstep(0.02, 0.26, prog);
+    float shut = smoothstep(0.86, 1.0, prog);
+    float open = rip * (1.0 - shut);
+    float fade = 1.0 - shut;
+    float gate = step(0.14, hash11(tick * 2.1));     // hard flicker / blackout frames
+
+    vec2 q = p - in_center;
+
+    // ragged tear path, roughly vertical through the sensor; shivers at ~60 Hz while opening
+    float jitT = floor(in_time / 16.0);
+    float wob = (noise1s(p.y / 26.0 + jitT * 0.9) - 0.5) * 22.0
+              + (hash11(jitT * 1.3) - 0.5) * 10.0;
+    float d = abs(q.x + wob);
+
+    float gap = 1.0 + 130.0 * open;                  // half-width of the see-through gap
+    float edgeW = 2.0 + 5.0 * (1.0 - open);
+
+    // scar before it opens: one thin bright crack
+    float line = exp(-pow(d / 2.0, 2.0)) * (1.0 - open);
+
+    // torn edges (two ragged bands), broken into bits
+    float edge = exp(-pow((d - gap) / edgeW, 2.0));
+    float bits = step(0.55, noise1s(p.y / 9.0 + tick * 1.7));
+    edge *= mix(0.45, 1.0, bits);
+
+    // junk only NEAR the edge — the middle of the gap stays transparent
+    float junkMask = smoothstep(gap * 0.45, gap * 0.82, d) * (1.0 - step(gap, d));
+    vec2 cell = floor(p / vec2(14.0, 9.0));
+    float junk = step(0.82, hash21(cell + tick)) * junkMask * step(0.35, open);
+
+    // per-channel offset for the torn edge
+    float ca = 3.0 + 4.0 * open;
+    float edgeR = exp(-pow((d - gap - ca) / edgeW, 2.0));
+    float edgeB = exp(-pow((d - gap + ca) / edgeW, 2.0));
+
+    vec3 base = mix(in_color.rgb, vec3(1.0), 0.35);
+    vec3 col = vec3(edgeR, edge, edgeB) * base;
+    col += vec3(1.0, 0.08, 0.40) * edgeR * 0.45;
+    col += vec3(0.05, 1.0, 0.90) * edgeB * 0.45;
+    col = mix(col, vec3(1.0), junk * 0.8);
+    col = mix(col, in_color.rgb, line * 0.5);
+
+    float edgeA = clamp(line + max(edge, edgeR * 0.8) + edgeB * 0.8 + junk * 0.6, 0.0, 1.0)
+                * fade * gate * in_color.a;
+
+    // --- the veil -----------------------------------------------------------
+    // User 2026-10-23: "the scar has to start on black already". Outside the tear the overlay
+    // is opaque black, so the screen starts black and the rip is what opens it. The veil fades
+    // out as the rip completes. Inside the gap it is always transparent.
+    float insideGap = 1.0 - smoothstep(gap - 1.0, gap + 1.5, d);
+    float blackA = (1.0 - insideGap) * (1.0 - smoothstep(0.30, 0.85, prog)) * 0.98;
+
+    float a = max(edgeA, blackA);
+    vec3 outc = mix(vec3(0.0), col, step(blackA, edgeA));
+    return vec4(outc * a, a);
+}
