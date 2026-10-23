@@ -1,0 +1,54 @@
+// reveal.agsl — the screen-ON reveal mask (scope.md 2026-10-23, C1b), drawn in place of
+// LightRevealScrim's radial gradient while a wake reveal runs.
+//
+// Stock: black outside an ellipse (iCenter, iSize) that grows with the reveal, soft edge.
+// Here: the same ellipse, but its edge is a stack of horizontal BANDS, each with its own hard
+// radius (big blocks, nothing finer than 8 px). Some bands ahead of the front are already
+// punched open, some lag behind as black bars, and the band right at the front is a chroma
+// fringe (magenta / cyan) instead of a soft fade. Re-rolls on a ~30 Hz tick, hard cuts.
+// Output is a premultiplied mask: black with alpha iEndAlpha where still hidden.
+
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iReveal;
+uniform float iInterp;
+uniform float2 iCenter;
+uniform float2 iSize;
+uniform float iEndAlpha;
+uniform float iStartAlpha;
+uniform float4 iEndColor;
+
+float hash11(float n) {
+    return fract(sin(n * 127.1) * 43758.5453);
+}
+
+vec4 main(vec2 p) {
+    float tick = floor(iTime * 30.0);
+
+    // normalised radial distance to the stock ellipse edge (1.0 = the gradient's rim)
+    vec2 d = (p - iCenter) / max(iSize, vec2(1.0));
+    float r = length(d);
+
+    // bands: each row gets its own rim offset, hard-cut
+    float bandH = 8.0 + 10.0 * hash11(tick * 0.37);
+    float row = floor(p.y / bandH);
+    float jit = (hash11(row * 1.7 + tick * 0.9) - 0.5) * 0.36;        // ±18 % of the radius
+    float lag = step(0.86, hash11(row * 2.3 + tick * 0.3)) * 0.25;       // 14 % bands lag (black bars)
+    float punch = step(0.90, hash11(row * 3.1 + tick * 0.2)) * 0.30;     // 10 % bands open early
+    float rim = 1.0 + jit - lag + punch;
+
+    float hidden = step(rim, r);                                          // 1 = still masked
+    // chroma fringe just inside the rim (where the stock soft edge would be)
+    float fringe = step(rim - 0.09, r) * (1.0 - hidden);
+    float fk = hash11(row * 5.0 + tick);
+    vec3 fcol = fk < 0.5 ? vec3(1.0, 0.08, 0.45) : vec3(0.05, 1.0, 0.95);
+    float fa = fringe * step(0.35, hash11(row * 0.7 + tick * 1.1)) * 0.9;
+
+    // the mask
+    float a = max(hidden * iEndAlpha, iStartAlpha * (1.0 - hidden));
+    vec3 col = iEndColor.rgb * a;
+    // fringe replaces the mask where it falls
+    col = mix(col, fcol * fa, fa);
+    a = max(a, fa);
+    return vec4(min(col, vec3(a)), a);
+}

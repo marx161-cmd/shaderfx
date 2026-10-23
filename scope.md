@@ -179,3 +179,16 @@ a front sweeping the real bar from the event's side, bands torn + chroma-split o
 40 px white-hot front, no grain. Test: `shaderfx test statusbar` (simulated charger via
 `dumpsys battery set ac 1` / `reset`, crops the bar). Compiles (check PASS), attached at
 13:07; not yet seen on screen.
+
+## 2026-10-23 — screen-on reveal LIVE (`reveal.agsl`, `RevealFx`), awaiting the user's eyes
+
+`LightRevealScrim.onDraw` before-hook: while `0 < revealAmount < 1` and the gradient has a
+size, draw `reveal.agsl` over the view and skip the stock RadialGradient rect; otherwise stock.
+The reveal animator runs on every keyguard transition whose "revealed" state changes
+(OFF/DOZING/AOD → LOCKSCREEN/GONE and back; `DEFAULT_REVEAL_DURATION` 500 ms), so with doze
+off it still fires on every wake (and on every lock, closing). Effect: the fingerprint circle,
+power-button sweep or lift keeps its stock centre/size (`iCenter`, `iSize`), but the rim is a
+stack of 8–18 px bands with hard per-band radius offsets (±18 %), 14 % lagging black bars,
+10 % punched open early, and a magenta/cyan fringe band at the rim. Mask only: the scrim sits
+above all content. No scripted test (the wake needs a real finger/button); `shaderfx log`
+shows `reveal: started`. Compiles (check PASS), hook installed 13:09.

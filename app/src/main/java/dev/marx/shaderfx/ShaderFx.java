@@ -14,6 +14,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
  *                               BackArrowHook   (back_arrow.agsl)
  *                               VolumeFx        (volume.agsl, the volume dialog)
  *                               StatusBarFx     (statusbar.agsl, event bursts on the status bar)
+ *                               RevealFx        (reveal.agsl, the screen-on reveal mask)
  * Each hook set is the 1:1 port of the module it replaces; a shader that fails to compile
  * leaves that surface stock. status/hooks_<process>.txt proves the hooks are resident.
  */
@@ -40,6 +41,7 @@ public class ShaderFx implements IXposedHookLoadPackage {
             run("BackArrowHook", () -> new BackArrowHook().handleLoadPackage(lp));
             run("VolumeFx", () -> VolumeFx.install(lp.classLoader));
             run("StatusBarFx", () -> StatusBarFx.install(lp.classLoader));
+            run("RevealFx", () -> RevealFx.install(lp.classLoader));
             Status.write("hooks_systemui", "loaded " + Status.now() + " pid=" + Process.myPid());
         }
     }
