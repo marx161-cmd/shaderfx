@@ -222,3 +222,7 @@ when the shader declares it, with `iSpriteSize`. The sheet is 5 frames of 16×16
 draws it at 2.5× hard pixels inside `iGap`, clipped by the rects: every 6 s walk / sit / sleep
 (two rising z blocks), jump on beats, run with a notification sweep. Idle loop stays 12 fps.
 Live 13:31 (sprite 80×16 bound); not yet seen by the user.
+
+## 2026-10-23 — status bar cat APPROVED ("omg thats adorable")
+
+`keep/statusbar-cat-approved-20261023.agsl` + `keep/statusbar_sprite-cat-approved-20261023.png`.
