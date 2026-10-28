@@ -262,6 +262,14 @@ vec4 cat(vec2 p) {
     return c;
 }
 
+// the bar's own pixels WITH the temperature pill on top: the bursts tear and ghost this, so the pill
+// glitches with the rest of the UI (user 2026-10-28)
+half4 content(vec2 x) {
+    half4 c = iContent.eval(x);
+    vec4 pl = pill(x);
+    return half4(pl.rgb + c.rgb * (1.0 - pl.a), pl.a + c.a * (1.0 - pl.a));
+}
+
 vec4 main(vec2 p) {
     float tick = floor(iTime * 30.0);
     float w = iResolution.x;
@@ -294,9 +302,9 @@ vec4 main(vec2 p) {
     vec2 q = p + vec2(shift, 0.0);
 
     float ca = 8.0 * energy;
-    half4 sG = iContent.eval(q);
-    half4 sR = iContent.eval(q + vec2(ca, 0.0));
-    half4 sB = iContent.eval(q - vec2(ca, 0.0));
+    half4 sG = content(q);
+    half4 sR = content(q + vec2(ca, 0.0));
+    half4 sB = content(q - vec2(ca, 0.0));
     float lr = max(sR.r, max(sR.g, sR.b));
     float lb = max(sB.r, max(sB.g, sB.b));
     vec3 col = sG.rgb;
@@ -311,10 +319,7 @@ vec4 main(vec2 p) {
     a *= keep * gate;
     col = min(col, vec3(a)) * keep * gate;
 
-    // ---- the temperature pill, then the cat over it -----------------------------------
-    vec4 pl = pill(p);
-    col = col * (1.0 - pl.a) + pl.rgb;
-    a = a * (1.0 - pl.a) + pl.a;
+    // ---- the cat over everything (the pill is already in content()) -------------------
     vec4 wm = cat(p);
     col = col * (1.0 - wm.a) + wm.rgb;
     a = a * (1.0 - wm.a) + wm.a;

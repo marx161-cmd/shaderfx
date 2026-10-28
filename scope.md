@@ -396,3 +396,4 @@ weight, 44 px tall, centred on the 67 px bar. Test via `dumpsys battery set temp
 keep/statusbar-neko-beathop-20261028.agsl (+ _sprite png). The ShaderEditor island chip ("normal ·
 ri... 73%") is not one of the bar's leaf views, so neko can walk over it -- not changed.
 - 10-28 03:05 (user: "shrink it to the size of the battery one and shorter than that too"): pill 34 px tall (= battery pill), pad 9, glyphs at 25 px.
+- 10-28 03:20 (user: "perfect now its uniform"): the pill is part of content() -- the bursts (beat/notification/charger) tear and ghost it with the rest of the bar; neko stays on top.
