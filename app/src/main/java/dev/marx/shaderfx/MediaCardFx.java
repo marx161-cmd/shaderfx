@@ -31,6 +31,7 @@ final class MediaCardFx implements Choreographer.FrameCallback, ViewTreeObserver
     private static int nextId;
 
     private final View art;
+    private final Sprite droid = new Sprite("qs_media_sprite.png");
     private final String clientId;
     private final BeatSource beat;
     private final Rect vis = new Rect();
@@ -141,6 +142,15 @@ final class MediaCardFx implements Choreographer.FrameCallback, ViewTreeObserver
         View root = art.getRootView();
         FILE.set("iScreen", root.getWidth(), root.getHeight());
         FILE.setShared(QsShaderHook.shadeFraction(), beat.frame());
+        if (FILE.has("iSprite")) {                     // droid sheet, if the shader asks for it
+            android.graphics.BitmapShader sheet = droid.get();
+            if (sheet != null) {
+                s.setInputShader("iSprite", sheet);
+                FILE.set("iSpriteSize", droid.width(), droid.height());
+            } else {
+                FILE.set("iSpriteSize", 0f, 0f);       // tells the shader to skip the droid
+            }
+        }
         try {
             art.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "iArt"));
         } catch (Throwable t) {

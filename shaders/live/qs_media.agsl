@@ -13,23 +13,64 @@ uniform float iHome;
 uniform float iBeatOn;
 uniform float iBeatPhase;
 uniform float iBarPhase;
+uniform shader iSprite;      // qs_media_sprite.png — droid (ANeko catalog skin "Droid")
+uniform float2 iSpriteSize;
 //#include qs_common.agsl
+
+// The droid walks the bottom edge of the card: right, then left, then spins on the spot.
+// Frame ids from ~/builds/android/extract/aneko/atlas/droid_index.txt (8 cols, 32 px cells):
+// left1..3 = 24..26, right1..3 = 27..29, arotate1..9 = 0..8.
+const float DCELL = 32.0;
+const float DCOLS = 8.0;
+const float D_L1 = 24.0;
+const float D_R1 = 27.0;
+const float D_SPIN = 0.0;
+const float DSCALE = 2.0;
+const float DPERIOD = 26.0;
+
+vec4 droidAt(vec2 fc) {
+    if (iSpriteSize.x < 0.5) return vec4(0.0);      // sheet not bound -> no droid
+    float W = iResolution.x, H = iResolution.y;
+    float size = DCELL * DSCALE;
+    float t = mod(iTime, DPERIOD);
+    float x, frame;
+    if (t < 10.0) {                                  // right
+        x = mix(18.0, W - 18.0 - size, t / 10.0);
+        frame = D_R1 + floor(mod(t * 6.0, 3.0));
+    } else if (t < 20.0) {                           // left
+        x = mix(W - 18.0 - size, 18.0, (t - 10.0) / 10.0);
+        frame = D_L1 + floor(mod(t * 6.0, 3.0));
+    } else {                                         // spin
+        x = 18.0;
+        frame = D_SPIN + floor(mod((t - 20.0) * 8.0, 9.0));
+    }
+    float y = H - size - 8.0;
+    vec2 p = (fc - vec2(x, y)) / DSCALE;
+    if (p.x < 0.0 || p.y < 0.0 || p.x >= DCELL || p.y >= DCELL) return vec4(0.0);
+    vec2 cell = vec2(mod(frame, DCOLS), floor(frame / DCOLS)) * DCELL;
+    return iSprite.eval(cell + floor(p));
+}
 
 half4 main(float2 fc) {
     float kick = iBeatOn * exp(-6.0 * iBeatPhase);
     float bar = iBeatOn * exp(-3.5 * iBarPhase);
-    float2 uv = fc / iResolution;
+    half4 res;
     if (iHome > 0.5) {
         // Minimal faint linework, magenta-red, pulsing on the beat (user 2026-10-18).
         float a = homeLines(fc, iResolution, iRadius, 0.61, iBeatPhase, iBeatOn, iTime)
                   * (1.0 + 0.25 * bar);
-        return half4(C_RED * half(a), half(a));
+        res = half4(C_RED * half(a), half(a));
+    } else {
+        // Over-apps v2: clean cyberpunk card, red accent, + rare screen-space glitches.
+        float2 w = iOrigin + fc;
+        float shift = glitchShift(w, iTime, iScreen);
+        half4 ui = cardUI(fc + float2(shift, 0.0), iResolution, C_RED, kick, bar, iTime, 0.37);
+        if (abs(shift) > 0.5) ui.rgb = half3(ui.r * 1.4, ui.g * 0.8, ui.b * 1.3);
+        half4 g = glitchAdd(w, iTime, iScreen);
+        res = half4(ui.rgb + g.rgb, max(ui.a, g.a));
     }
-    // Over-apps v2: clean cyberpunk card, red accent, + rare screen-space glitches.
-    float2 w = iOrigin + fc;
-    float shift = glitchShift(w, iTime, iScreen);
-    half4 ui = cardUI(fc + float2(shift, 0.0), iResolution, C_RED, kick, bar, iTime, 0.37);
-    if (abs(shift) > 0.5) ui.rgb = half3(ui.r * 1.4, ui.g * 0.8, ui.b * 1.3);
-    half4 g = glitchAdd(w, iTime, iScreen);
-    return half4(ui.rgb + g.rgb, max(ui.a, g.a));
+    // The droid rides on top of the card (its own sheet; absent sheet = card unchanged).
+    vec4 d = droidAt(fc);
+    if (d.a > 0.0) res = half4(d);
+    return res;
 }

@@ -45,10 +45,15 @@ import de.robv.android.xposed.XposedHelpers;
  * bound to it (nearest-filtered, hot-reloaded) with iSpriteSize = its pixel size.
  * Uniforms: iContent, iResolution, iTime, iIdle (1 in the idle loop, 0 in a burst), iEvent,
  * iEventTime, iEventSeed, iLevel (battery 0..1) + the shared beat uniforms.
+ * TEMPERATURE PILL (scope.md 2026-10-28): iTemp (battery temperature, C), iHot (1 from HOT_ON C until
+ * it falls below HOT_OFF), iHotTime (s since it got hot); `uniform shader iGlyphs` binds
+ * statusbar_sprite_glyphs.png (digits + degree sign, tools/make_temp_glyphs.py) with iGlyphsSize.
+ * While hot, neko scratches the pill: notifications don't move her, and when it cools down she
+ * stays resting next to the pill (the right end of her gap).
  */
 final class StatusBarFx implements Choreographer.FrameCallback {
     static final ShaderFile FILE = new ShaderFile("statusbar.agsl", "statusbar.txt");
-    private static final long BURST_NOTIF_MS = 700, BURST_CHARGER_MS = 900, BURST_BEAT_MS = 220;
+    private static final long BURST_NOTIF_MS = 1700, BURST_CHARGER_MS = 900, BURST_BEAT_MS = 220;
     private static final long BEAT_POLL_MS = 100;
     private static final int IDLE_FPS = 12;
     static final int MAX_RECTS = 24;
@@ -61,11 +66,20 @@ final class StatusBarFx implements Choreographer.FrameCallback {
     private boolean idling;         // idle loop (Handler)
     private boolean beatWatch;
     private long burstUntil;
+    // Neko (scope 2026-10-23): one run per notification, own clock so beats/chargers never cut it.
+    private long nekoAt = -1;
+    private float lastLogGap0 = -99, lastLogGap1 = -99;
+    private float nekoDir = 0, nekoF0 = 0.5f, nekoF1 = 0.5f;   // run start/end as a fraction of the gap
     private long eventAt = -1;
     private int eventKind;
     private float eventSeed;
     private double lastBeatCount = -1;
     private float battery = -1f;
+    private static final float HOT_ON = 40f, HOT_OFF = 39f;
+    private float tempC = -1f;
+    private boolean hot;
+    private long hotAt = -1;
+    private final Sprite glyphs = new Sprite("statusbar_sprite_glyphs.png");
     private final float[] rects = new float[MAX_RECTS * 4];
     private int rectN;
     private final float[] cutout = new float[4];
@@ -115,6 +129,8 @@ final class StatusBarFx implements Choreographer.FrameCallback {
             if (Intent.ACTION_BATTERY_CHANGED.equals(a)) {
                 int lv = i.getIntExtra("level", -1), sc = i.getIntExtra("scale", 100);
                 if (lv >= 0 && sc > 0) battery = lv / (float) sc;
+                int t10 = i.getIntExtra("temperature", Integer.MIN_VALUE);   // tenths of a degree C
+                if (t10 != Integer.MIN_VALUE) temperature(t10 / 10f);
                 return;
             }
             main.post(() -> event(1));
@@ -188,6 +204,22 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         main.postDelayed(this::idleTick, 1000 / IDLE_FPS);
     }
 
+    private void temperature(float c) {
+        tempC = c;
+        long now = SystemClock.elapsedRealtime();
+        if (!hot && c >= HOT_ON) {
+            hot = true;
+            hotAt = now;
+            Log.i(ShaderFx.TAG, "statusbar: hot " + c + " C");
+        } else if (hot && c < HOT_OFF) {
+            hot = false;
+            nekoF0 = nekoF1 = 1f;          // she stays by the pill she was scratching ...
+            nekoDir = 1f;
+            nekoAt = now - 60_000;         // ... settled (idle life, not a new run)
+            Log.i(ShaderFx.TAG, "statusbar: cool " + c + " C");
+        }
+    }
+
     private void event(int kind) {
         if (FILE.get() == null) return;
         long now = SystemClock.elapsedRealtime();
@@ -196,6 +228,16 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         eventKind = kind;
         eventAt = now;
         eventSeed = (float) Math.random();
+        if (kind == 0 && !hot && (nekoAt < 0 || now - nekoAt > 3000)) {   // a running (or scratching) neko is not restarted
+            nekoF0 = nekoF1;
+            nekoDir = Math.random() < 0.5 ? -1f : 1f;
+            if (nekoDir > 0 ? nekoF0 > 0.8f : nekoF0 < 0.2f) nekoDir = -nekoDir;   // no room that way
+            float run = 0.45f + 0.55f * (float) Math.random();
+            nekoF1 = nekoDir > 0 ? nekoF0 + (1f - nekoF0) * run : nekoF0 - nekoF0 * run;
+            if (nekoF1 > 0.93f) nekoF1 = 1f;
+            if (nekoF1 < 0.07f) nekoF1 = 0f;
+            nekoAt = now;
+        }
         burstUntil = Math.max(burstUntil, now + len);
         if (!running) {
             running = true;
@@ -266,6 +308,13 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         }
         gap[0] = bestX0;
         gap[1] = bestX1;
+        if (Math.abs(gap[0] - lastLogGap0) > 4f || Math.abs(gap[1] - lastLogGap1) > 4f) {
+            lastLogGap0 = gap[0];
+            lastLogGap1 = gap[1];
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < rectN; i++) sb.append(' ').append((int) rects[i * 4]).append(',').append((int) rects[i * 4 + 1]).append(' ').append((int) rects[i * 4 + 2]).append('x').append((int) rects[i * 4 + 3]);
+            Log.i(ShaderFx.TAG, "statusbar gap " + (int) gap[0] + ".." + (int) gap[1] + " bar " + bar.getWidth() + "x" + bar.getHeight() + " rects:" + sb);
+        }
     }
 
     private boolean occupied(float x, float y) {
@@ -338,11 +387,26 @@ final class StatusBarFx implements Choreographer.FrameCallback {
             s.setInputShader("iSprite", sprite);
             FILE.set("iSpriteSize", spriteW, spriteH);
         }
+        if (FILE.has("iGlyphs")) {
+            android.graphics.BitmapShader g = glyphs.get();
+            if (g == null) {
+                bar.setRenderEffect(null);      // shader wants the glyph sheet that is not there
+                return;
+            }
+            s.setInputShader("iGlyphs", g);
+            FILE.set("iGlyphsSize", glyphs.width(), glyphs.height());
+        }
+        FILE.set("iTemp", tempC);
+        FILE.set("iHot", hot ? 1f : 0f);
+        FILE.set("iHotTime", hotAt < 0 || !hot ? 0f : Math.min(999f, (now - hotAt) / 1000f));
         FILE.set("iResolution", bar.getWidth(), bar.getHeight());
         FILE.set("iIdle", idle ? 1f : 0f);
         FILE.set("iEvent", eventKind);
         FILE.set("iEventTime", eventAt < 0 ? 99f : (now - eventAt) / 1000f);
         FILE.set("iEventSeed", eventSeed);
+        FILE.set("iNekoTime", nekoAt < 0 ? 999f : Math.min(999f, (now - nekoAt) / 1000f));
+        FILE.set("iNekoDir", nekoDir);
+        FILE.set("iNekoF", nekoF0, nekoF1);
         FILE.set("iLevel", Math.max(0f, battery));
         FILE.setArray("iRects", rects);
         FILE.set("iRectN", rectN);

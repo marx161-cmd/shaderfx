@@ -13,7 +13,8 @@ stock look until the file compiles again. The module writes one status line per 
 |---|---|---|---|
 | `qs_backdrop.agsl` | dark backdrop behind the shade, over apps only | open the shade over an app | AGSL |
 | `qs_post.agsl` | the big glitch "snapshot" on the whole shade (scar / pixels / chroma) | same | AGSL |
-| `qs_media.agsl` | media card | same, with music playing | AGSL |
+| `qs_ships.agsl` + `qs_ships_sprite.png` | a TIE fighter crossing the open shade (own view on the shade window root, so the four shade shaders above are untouched) | open the shade, wait for it | AGSL |
+| `qs_media.agsl` + `qs_media_sprite.png` | media card, plus a droid walking along its bottom edge | same, with music playing | AGSL |
 | `qs_notif.agsl` | notification cards | same | AGSL |
 | `qs_common.agsl` | shared helpers for the four above (`//#include qs_common.agsl`) | — | AGSL |
 | `charging.agsl` | charging ripple | plug the cable, or `cmd statusbar charging-ripple` | AGSL |
@@ -46,9 +47,46 @@ Other things in the directory:
     shaderfx restore unlock [name]       # push a snapshot back (newest if no name)
     shaderfx off back_arrow / on …       # stock look / back
     shaderfx log                         # the module's logcat
+    shaderfx skin list                   # the ANeko skin catalog (438 characters)
+    shaderfx skin "Nekocool"             # pack a skin: atlas + index + map + preview
+    shaderfx skin "Peach" --install      # pack it AND make it the bar (patches the frame ids)
 
 Repo: `~/builds/android/android-mods/shaderfx/` — `shaders/live/` mirrors the phone,
 `shaders/keep/` approved snapshots, `shaders/attic/` older candidates, `scope.md` decisions.
+
+## Skins — any ANeko character in the bar
+
+The bar's neko is one skin from ANeko Reborn (`~/builds/android/extract/aneko/reborn`,
+upstream `pass-with-high-score/ANeko`). Every skin is a `skin.xml` (the motion state machine)
+plus one PNG per frame, and the catalog holds 438 of them, so the character is a
+one-command swap. `tools/aneko_atlas.py` does the packing:
+
+    shaderfx skin list                       # names + packages + authors
+    shaderfx skin "Nekocool"                 # fetch + pack into ~/builds/android/extract/aneko/atlas
+    shaderfx skin <folder|zip>               # a local skin folder or a downloaded skin zip
+    shaderfx skin "Peach" --install          # pack, patch the shader's frame ids, push to the bar
+    ... --cell 64                            # bigger cells (the bar still draws her at 40 px)
+    ... --all-frames                         # include frames skin.xml never references
+
+Each pack writes
+
+| file | what it is |
+|---|---|
+| `<slug>_atlas.png` | 8 columns of square cells — the sheet the shader samples |
+| `<slug>_index.txt` | frame name → index / col / row |
+| `<slug>_skin.json` | the skin.xml state machine, repeats expanded, real ms durations |
+| `<slug>_map.json` | canonical slots → this skin's frames, with the fallbacks it took |
+| `<slug>_frames.glsl` | `S_*` slot ids + `F_*` frame ids as GLSL constants |
+| `<slug>_preview.png` | labelled 4x contact sheet |
+
+Skins disagree about frame names — stock oneko says `mati`/`kaki`/`rtogi`, Pink Nose Neko says
+`awake`/`scratch`/`rightclaw` — so the tool resolves each skin to canonical slots (`S_SIT1`,
+`S_SCRATCH2`, `S_SLEEP1`, `S_YAWN1`, `S_RUN_R1`, `S_WALL_L1`, `S_HOP`, …) and prints every
+fallback. `statusbar.agsl` reads those ids from its `// >>> frame ids` block; `--install`
+rewrites exactly that block, which is why one shader runs on every character.
+
+Each skin's `skin.xml` names its author; `_skin.json` keeps it, so credit travels with the
+sheet. The stock skin reproduces the live sheet pixel for pixel (checked).
 
 ## On the phone (Termux)
 

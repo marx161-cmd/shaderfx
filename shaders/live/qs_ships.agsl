@@ -1,0 +1,58 @@
+// qs_ships.agsl — ships living in the open shade (scope.md 2026-10-24).
+//
+// A TIE fighter crosses the shade every 12 s, alternating direction, banking on its two-frame
+// wobble. ANeko skin atlas (8 columns, 32 px cells, nearest), packed by tools/aneko_atlas.py from
+// the catalog skin "Tie Fighter" — the ids below come from tie-fighter_index.txt. Repack a ship
+// and the ids move: update them here. The droid lives on the media card (qs_media.agsl).
+//
+// This shader does NOT touch the shade's existing effects. It is drawn by its own view on top of
+// the real panel (ShadeShipsFx), so qs_backdrop / qs_post / qs_media / qs_notif keep doing exactly
+// what they did. Everything outside a ship is transparent, so the panel shows through.
+//
+// Tuning is all constants: TIE_Y / DROID_Y are fractions of the panel height, *_SCALE is in
+// sheet pixels (32 px cells), and the periods decide how often they pass.
+
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iShade;
+uniform shader iSprite;      // qs_ships_sprite.png — TIE fighter
+uniform float2 iSpriteSize;
+
+const float CELL = 32.0;
+const float COLS = 8.0;
+
+// ---- TIE fighter: awake 0, left1 9, left2 10, right1 13, right2 14
+const float TIE_L1 = 9.0;
+const float TIE_L2 = 10.0;
+const float TIE_R1 = 13.0;
+const float TIE_R2 = 14.0;
+
+const float TIE_SCALE = 3.0;      // 96 px across
+const float TIE_Y = 0.800;        // top of the TIE box, fraction of panel height
+const float TIE_PERIOD = 12.0;    // one crossing attempt per period
+const float TIE_CROSS = 5.2;      // seconds of visible flight inside that period
+
+vec4 sampleTie(float frame, vec2 p) {
+    if (p.x < 0.0 || p.y < 0.0 || p.x >= CELL || p.y >= CELL) return vec4(0.0);
+    vec2 cell = vec2(mod(frame, COLS), floor(frame / COLS)) * CELL;
+    return iSprite.eval(cell + floor(p));
+}
+
+vec4 tieFighter(vec2 frag) {
+    float W = iResolution.x, H = iResolution.y;
+    float cyc = floor(iTime / TIE_PERIOD);
+    float t = mod(iTime, TIE_PERIOD);
+    if (t > TIE_CROSS) return vec4(0.0);
+    bool goingRight = mod(cyc, 2.0) < 0.5;
+    float p = t / TIE_CROSS;
+    float x = goingRight ? mix(-90.0, W + 90.0, p) : mix(W + 90.0, -90.0, p);
+    float y = H * TIE_Y + sin(iTime * 1.7) * 7.0;
+    float wob = mod(floor(iTime * 7.0), 2.0);
+    float frame = goingRight ? (wob < 1.0 ? TIE_R1 : TIE_R2) : (wob < 1.0 ? TIE_L1 : TIE_L2);
+    vec2 local = (frag - vec2(x, y)) / TIE_SCALE;
+    return sampleTie(frame, local);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(tieFighter(fragCoord));
+}

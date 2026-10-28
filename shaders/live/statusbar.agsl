@@ -1,17 +1,18 @@
-// statusbar.agsl — the status bar, v3 (scope.md 2026-10-23): a pixel-art CAT living in the
-// empty space (like Neko / the desktop mascots) + event bursts on the real bar.
+// statusbar.agsl — the status bar, v4 (scope.md 2026-10-23): NEKO (classic oneko art from ANeko
+// Reborn, downscaled 32 px -> 40 px) lives in the empty space; on a notification she is startled,
+// runs left or right (random) to the wall, claws it, sits, scratches, sleeps. Beats make her hop.
+// Event bursts on the real bar are unchanged. The previous pixel cat (v3, approved) is in
+// shaders/keep/statusbar-cat-approved-20261023.agsl + statusbar_sprite-cat-approved-20261023.png.
 //
-// Declaring `iIdle` turns on the module's idle loop (12 fps, cheap; delete that uniform and
-// the bar costs zero frames between events). Declaring `iBeatPhase` opts in to beat bursts.
-// Declaring `iSprite` binds statusbar_sprite.png (next to the shaders, nearest-filtered) —
-// 16x16 frames in a row: 0 walk A, 1 walk B, 2 sit, 3 sleep, 4 jump, facing right. Edit the
-// ASCII art in tools/make_cat_sprite.py or drop in any other sheet with that layout.
-// Geometry from the module: iRects/iRectN = everything really there (clock, icons, chips,
-// battery), iCutout = camera hole, iGap = widest free stretch at mid height. The cat lives
-// inside iGap and is clipped by the rects, so it never covers text.
-// Life: every 6 s it picks walk / sit / sleep (z's); on beats it jumps; when a notification
-// sweeps the bar it runs. Drawn at 2.5x hard pixels (no grain, no glow).
+// Declaring `iIdle` turns on the 12 fps idle loop (delete it = zero frames between events).
+// `iSprite` = statusbar_sprite.png, here the 8-column 32x32 neko atlas (256x160).
+// Geometry from the module: iRects/iRectN, iCutout, iGap — she stays in the gap, clipped by rects.
 // Bursts: iEvent 0 notification (front left->right), 1 charger (right->left), 2 beat.
+// v5 (scope.md 2026-10-28): the TEMPERATURE PILL at the right end of her gap -- battery temp in
+// the clock's font (iGlyphs = statusbar_sprite_glyphs.png, tools/make_temp_glyphs.py), letters cut
+// out of the pill like the clock/battery chips, the clock chip's green (#00FFA3 -> #00FFB2), the UI's
+// magenta-red (#FC0060) from 40 C. No more beat hop. While hot (iHot) she runs to the pill and
+// claws it; when it cools the module leaves her resting next to it. v4 = keep/statusbar-neko-beathop-20261028.
 
 uniform shader iContent;
 uniform float2 iResolution;
@@ -28,8 +29,95 @@ uniform float2 iGap;
 uniform float iBeatOn;
 uniform float iBeatPhase;
 uniform float iBeatCount;
+uniform float iNekoTime;
+uniform float iNekoDir;
+uniform float2 iNekoF;
 uniform shader iSprite;
 uniform float2 iSpriteSize;
+uniform float iTemp;
+uniform float iHot;
+uniform float iHotTime;
+uniform shader iGlyphs;
+uniform float2 iGlyphsSize;
+
+// ---- the temperature pill ---------------------------------------------------------------
+// >>> glyphs
+// Rewritten by tools/make_temp_glyphs.py -- do not hand-edit between the markers.
+const float G_H = 32.0;          // sheet height
+const float G_INK0 = 6.0;      // first / last row with ink (centre the digits on these)
+const float G_INK1 = 26.0;
+float glyphX(float i) {
+    if (i < 0.5) return 0.0;
+    if (i < 1.5) return 18.0;
+    if (i < 2.5) return 29.0;
+    if (i < 3.5) return 47.0;
+    if (i < 4.5) return 65.0;
+    if (i < 5.5) return 83.0;
+    if (i < 6.5) return 101.0;
+    if (i < 7.5) return 119.0;
+    if (i < 8.5) return 137.0;
+    if (i < 9.5) return 155.0;
+    if (i < 10.5) return 173.0;
+    return 0.0;
+}
+float glyphW(float i) {
+    if (i < 0.5) return 16.0;
+    if (i < 1.5) return 9.0;
+    if (i < 2.5) return 16.0;
+    if (i < 3.5) return 16.0;
+    if (i < 4.5) return 16.0;
+    if (i < 5.5) return 16.0;
+    if (i < 6.5) return 16.0;
+    if (i < 7.5) return 16.0;
+    if (i < 8.5) return 16.0;
+    if (i < 9.5) return 16.0;
+    if (i < 10.5) return 10.0;
+    return 0.0;
+}
+// <<< glyphs
+const float PILL_H = 34.0;          // = the battery pill (y 17..50 on the 67 px bar; user 10-28: that size, shorter)
+const float PILL_PAD = 9.0;         // text <-> rounded end
+const float PILL_GAPR = 8.0;        // pill <-> the right end of the free gap (the net speed)
+const vec3 PILL_A = vec3(0.0, 1.0, 0.639);      // #00FFA3, left (Iconify clock chip gradient)
+const vec3 PILL_B = vec3(0.0, 1.0, 0.698);      // #00FFB2, right
+const vec3 PILL_HOT = vec3(0.988, 0.0, 0.376);  // #FC0060, the dock icons' magenta-red, >= 40 C
+
+float tempInt() { return clamp(floor(iTemp + 0.5), 0.0, 99.0); }
+float pillW() {
+    float t = tempInt();
+    float tw = (t >= 10.0 ? glyphW(floor(t / 10.0)) : 0.0) + glyphW(mod(t, 10.0)) + glyphW(10.0);
+    return tw + 2.0 * PILL_PAD;
+}
+float pillX0() { return iGap.y - PILL_GAPR - pillW(); }
+
+// premultiplied pill colour (rgb * a, a) at p; the digits are holes
+vec4 pill(vec2 p) {
+    if (iTemp < 0.0 || iGap.y - iGap.x < 160.0) return vec4(0.0);
+    float w = pillW(), x0 = pillX0(), r = 0.5 * PILL_H, cy = 0.5 * iResolution.y;
+    vec2 c = vec2(x0 + 0.5 * w, cy);
+    vec2 d = abs(p - c) - vec2(0.5 * w - r, 0.0);
+    float sd = length(max(d, 0.0)) - r;
+    float cov = clamp(0.5 - sd, 0.0, 1.0);
+    if (cov <= 0.0) return vec4(0.0);
+    // the digits: tens (if any), ones, degree sign, centred on their ink rows
+    float t = tempInt();
+    float tx = x0 + PILL_PAD;
+    float gy = floor(p.y - (cy - 0.5 * (G_INK0 + G_INK1 + 1.0)));
+    float ink = 0.0;
+    for (int k = 0; k < 3; k++) {
+        float g = k == 0 ? (t >= 10.0 ? floor(t / 10.0) : -1.0) : (k == 1 ? mod(t, 10.0) : 10.0);
+        if (g < 0.0) continue;
+        float gw = glyphW(g);
+        float gx = floor(p.x - tx);
+        if (gx >= 0.0 && gx < gw && gy >= 0.0 && gy < G_H) {
+            ink = iGlyphs.eval(vec2(glyphX(g) + gx + 0.5, gy + 0.5)).a;
+        }
+        tx += gw;
+    }
+    vec3 col = iHot > 0.5 ? PILL_HOT : mix(PILL_A, PILL_B, clamp((p.x - x0) / w, 0.0, 1.0));
+    float a = cov * (1.0 - ink);
+    return vec4(col * a, a);
+}
 
 float hash11(float n) {
     return fract(sin(n * 127.1) * 43758.5453);
@@ -45,56 +133,130 @@ bool occupied(vec2 p) {
     return false;
 }
 
-// ---- the cat -----------------------------------------------------------------------------
-const float S = 2.5;          // sprite pixel scale (16 px frame -> 40 px cat)
+// ---- NEKO --------------------------------------------------------------------------------
+// Classic oneko art (ANeko Reborn's skin, 32x32 frames, atlas 8 cols, see
+// ~/builds/android/extract/aneko/atlas/neko_atlas_index.txt) at 1.25x = 40 px. The module keeps
+// her clock: iNekoTime (s since the last notification, 999 = none), iNekoDir (-1 left / +1 right,
+// random per notification), iNekoF (run start/end as a 0..1 fraction of the free gap; she stops at a
+// random point, and only claws the wall when she really reaches it).
+// Story (skin.xml order): notification -> startled (awake) -> RUNS to that wall -> claws the wall
+// (xtogi) -> sits -> scratches -> sits -> looks around -> sleeps (yawns every ~34 s). Beat = hop.
+const float S = 1.25;
+const float FR = 32.0;
+const float RUN_V = 420.0;     // px/s
+
+// ---- frame ids: generated from whichever skin is installed --------------------------------
+// Rewritten by `shaderfx skin <name> --install` (tools/aneko_atlas.py). Do not hand-edit
+// between the markers: every skin names its frames differently (stock oneko says mati/kaki/
+// rtogi, Pink Nose Neko says awake/scratch/rightclaw), and these canonical ids are how one
+// shader runs on all of them. The values below are the approved oneko skin.
+// >>> frame ids
+const float S_AWAKE = 4.0;
+const float S_SIT1 = 19.0;
+const float S_SIT2 = 20.0;
+const float S_SCRATCH1 = 13.0;
+const float S_SCRATCH2 = 14.0;
+const float S_SLEEP1 = 25.0;
+const float S_SLEEP2 = 26.0;
+const float S_YAWN1 = 0.0;
+const float S_YAWN2 = 1.0;
+const float S_YAWN_L = 2.0;
+const float S_YAWN_R = 3.0;
+const float S_RUN_R1 = 21.0;
+const float S_RUN_R2 = 22.0;
+const float S_RUN_L1 = 15.0;
+const float S_RUN_L2 = 16.0;
+const float S_WALL_R1 = 23.0;
+const float S_WALL_R2 = 24.0;
+const float S_WALL_L1 = 17.0;
+const float S_WALL_L2 = 18.0;
+const float S_HOP = 4.0;
+// <<< frame ids
+
 
 vec4 cat(vec2 p) {
-    float x0 = iGap.x + 8.0, x1 = iGap.y - 8.0 - 16.0 * S;
+    float x0 = iGap.x + 8.0, x1 = iGap.y - 8.0 - FR * S;
+    if (iTemp >= 0.0 && iGap.y - iGap.x >= 160.0) x1 = pillX0() + 6.0 - FR * S;   // her right wall = the pill
     if (x1 <= x0 + 10.0) return vec4(0.0);
-    float t = iTime;
-    float ep = floor(t / 6.0);
-    float u = fract(t / 6.0);
-    float r = hash11(ep * 7.1);
-    float xa = mix(x0, x1, hash11(ep * 3.3 + 1.0));
-    float xb = mix(x0, x1, hash11(ep * 5.7 + 2.0));
-    float act = r < 0.45 ? 0.0 : (r < 0.72 ? 1.0 : 2.0);         // walk / sit / sleep
-    if (act == 0.0 && abs(xb - xa) < 30.0) act = 1.0;
-    float dir = step(0.5, hash11(ep * 1.9)) * 2.0 - 1.0;
-    float x = xa, frame = 2.0, yoff = 0.0;
-    if (act == 0.0) {
-        x = mix(xa, xb, smoothstep(0.1, 0.9, u));
-        dir = sign(xb - xa);
-        frame = mod(floor(t * 6.0), 2.0);
-    } else if (act == 2.0) {
-        frame = 3.0;
+    float t = iNekoTime;
+    float xs = mix(x0, x1, iNekoF.x);
+    float xe = mix(x0, x1, iNekoF.y);
+    bool atWall = iNekoF.y < 0.01 || iNekoF.y > 0.99;
+    float dist = abs(xe - xs);
+    float tAwake = 0.35;
+    float tRun = dist / RUN_V;
+    float tClaw = atWall ? 1.0 : 0.0;
+    float x = xe;
+    float frame = S_SLEEP1;
+    bool moving = false;
+    if (iNekoDir != 0.0 && t < tAwake) {
+        x = xs;
+        frame = S_AWAKE;
+    } else if (iNekoDir != 0.0 && t < tAwake + tRun) {
+        float u = (t - tAwake) / max(tRun, 0.001);
+        x = mix(xs, xe, u);
+        moving = true;
+        float a = mod(floor(t * 8.0), 2.0);
+        frame = iNekoDir > 0.0 ? S_RUN_R1 + a : S_RUN_L1 + a;
+    } else {
+        float w = iNekoDir != 0.0 ? t - tAwake - tRun : 999.0;       // time since arrival
+        float a = mod(floor(w * 4.0), 2.0);
+        if (w < tClaw) {
+            frame = iNekoDir > 0.0 ? S_WALL_R1 + a : S_WALL_L1 + a;
+        } else if (w < 3.0 + tClaw) {
+            frame = S_SIT1;
+        } else if (w < 5.0 + tClaw) {
+            frame = S_SCRATCH1 + a;
+        } else if (w < 8.0 + tClaw) {
+            frame = S_SIT1;
+        } else if (w < 9.0 + tClaw) {
+            frame = S_SIT2;
+        } else {
+            // idle life, 23 s loop: sleep 12 s, yawn 3.5, sit 2, scratch 2, sit 2, look 1.5, repeat
+            float sl = w - (9.0 + tClaw);
+            float cyc = mod(sl, 23.0);
+            if (cyc < 12.0) {
+                frame = S_SLEEP1 + mod(floor(sl), 2.0);
+            } else if (cyc < 15.5) {
+                float y = cyc - 12.0;
+                frame = y < 0.5 ? S_YAWN1 : (y < 1.0 ? S_YAWN_L : (y < 1.5 ? S_YAWN_R :
+                        (y < 2.0 ? S_YAWN1 : (y < 3.0 ? S_YAWN2 : S_YAWN1))));
+            } else if (cyc < 17.5) {
+                frame = S_SIT1;
+            } else if (cyc < 19.5) {
+                frame = S_SCRATCH1 + mod(floor(sl * 4.0), 2.0);
+            } else if (cyc < 21.5) {
+                frame = S_SIT1;
+            } else {
+                frame = S_SIT2;
+            }
+        }
     }
-    // a notification sweeping the bar: the cat RUNS with it
-    bool running = iIdle < 0.5 && iEvent == 0.0 && iEventTime < 0.7;
-    if (running) {
-        dir = 1.0;
-        x = clamp(xa + iEventTime * 700.0, x0, x1);
-        frame = mod(floor(t * 14.0), 2.0);
+    // HOT (>= 40 C): startled, runs to the pill, claws it 2.4 s, sits 1.2 s, claws again ...
+    if (iHot > 0.5) {
+        float ht = iHotTime;
+        float hr = abs(x1 - xe) / RUN_V;
+        float b = mod(floor(ht * 8.0), 2.0);
+        if (ht < 0.35) {
+            x = xe;
+            frame = S_AWAKE;
+        } else if (ht < 0.35 + hr) {
+            x = mix(xe, x1, (ht - 0.35) / max(hr, 0.001));
+            frame = x1 >= xe ? S_RUN_R1 + b : S_RUN_L1 + b;
+        } else {
+            x = x1;
+            float cyc = mod(ht - 0.35 - hr, 3.6);
+            frame = cyc < 2.4 ? S_WALL_R1 + mod(floor(ht * 5.0), 2.0) : S_SIT1;
+        }
     }
-    // beats: jump
-    if (iBeatOn > 0.5 && iBeatPhase < 0.3) {
-        frame = 4.0;
-        yoff = -14.0 * sin(iBeatPhase / 0.3 * 3.14159);
-    }
-    float top = iResolution.y * 0.5 - 8.0 * S + yoff;
+    float yoff = 0.0;               // (v5: no beat hop -- user 2026-10-28 "super repetitive")
+    float top = iResolution.y * 0.5 - 0.5 * FR * S + yoff;
     vec2 local = (p - vec2(x, top)) / S;
     vec4 c = vec4(0.0);
-    if (local.x >= 0.0 && local.x < 16.0 && local.y >= 0.0 && local.y < 16.0) {
-        float lx = dir < 0.0 ? 15.999 - local.x : local.x;
-        c = iSprite.eval(vec2(frame * 16.0 + floor(lx) + 0.5, floor(local.y) + 0.5));
-    }
-    // z's while asleep: two 5 px blocks rising above the head
-    if (act == 2.0 && !running) {
-        float zt = fract(t / 1.6);
-        vec2 z1 = vec2(x + 13.0 * S, top + 4.0 * S - zt * 14.0);
-        vec2 z2 = vec2(x + 15.0 * S, top + 1.0 * S - fract(zt + 0.5) * 14.0);
-        float za = step(0.1, zt) * (1.0 - step(0.9, zt));
-        if (all(greaterThanEqual(p, z1)) && all(lessThan(p, z1 + 5.0))) c = vec4(0.92, 0.95, 1.0, 1.0) * za;
-        if (all(greaterThanEqual(p, z2)) && all(lessThan(p, z2 + 4.0))) c = vec4(0.92, 0.95, 1.0, 1.0) * (1.0 - za) ;
+    if (local.x >= 0.0 && local.x < FR && local.y >= 0.0 && local.y < FR) {
+        float col = mod(frame, 8.0);
+        float row = floor(frame / 8.0);
+        c = iSprite.eval(vec2(col * FR + floor(local.x) + 0.5, row * FR + floor(local.y) + 0.5));
     }
     if (occupied(p)) return vec4(0.0);
     return c;
@@ -149,7 +311,10 @@ vec4 main(vec2 p) {
     a *= keep * gate;
     col = min(col, vec3(a)) * keep * gate;
 
-    // ---- the cat, over the (idle or torn) bar ----------------------------------------
+    // ---- the temperature pill, then the cat over it -----------------------------------
+    vec4 pl = pill(p);
+    col = col * (1.0 - pl.a) + pl.rgb;
+    a = a * (1.0 - pl.a) + pl.a;
     vec4 wm = cat(p);
     col = col * (1.0 - wm.a) + wm.rgb;
     a = a * (1.0 - wm.a) + wm.a;

@@ -23,6 +23,7 @@ public class QsShaderHook implements IXposedHookLoadPackage {
     static final String TAG = "ShaderFx";
     private static final String SYSUI = "com.android.systemui";
     private static final String VIEW_TAG = "qs_shader_live_backdrop";
+    private static final String SHIPS_TAG = "qs_shader_live_ships";
 
     static volatile Object panelController;
     static volatile Object navBarHelper;
@@ -171,7 +172,19 @@ public class QsShaderHook implements IXposedHookLoadPackage {
             panel.addView(v, 0, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             backdrop = v;
-            Log.i(TAG, "backdrop attached to " + panel.getClass().getName());
+            // Ships live on the shade WINDOW ROOT, not on the panel: the notification stack is a
+            // sibling drawn AFTER the panel, so a panel child ends up under the cards. Root = above
+            // everything. Their own view, so the backdrop/post/media/notif shaders are untouched
+            // (scope.md 2026-10-24).
+            ViewGroup root = panel.getRootView() instanceof ViewGroup
+                    ? (ViewGroup) panel.getRootView() : panel;
+            View oldShips = root.findViewWithTag(SHIPS_TAG);
+            if (oldShips != null) root.removeView(oldShips);
+            ShadeShipsFx ships = new ShadeShipsFx(panel.getContext());
+            ships.setTag(SHIPS_TAG);
+            root.addView(ships, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            Log.i(TAG, "backdrop on " + panel.getClass().getName() + ", ships on " + root.getClass().getName());
         } catch (Throwable t) {
             Log.e(TAG, "attach failed", t);
         }

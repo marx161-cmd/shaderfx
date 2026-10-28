@@ -71,7 +71,7 @@ candidates from the four old modules, kept for reference), `captures/` (test out
 git), `README.md` (the operator doc; a copy goes to the phone).
 
 **Switch-over plan:** build + install `shaderfx`, create the live dir with the current live
-files, enable it in LSPosed with scope `android` + `com.android.systemui`, disable the four old
+files, enable it in LSPosed with scope **`system`** + `com.android.systemui`, disable the four old
 modules, restart SystemUI → the SystemUI surfaces switch immediately. The screen-off hook lives
 in system_server, so it switches at the **next reboot**; until then the old `colorfade-live`
 hook keeps serving `/data/local/tmp/color_fade_frag.glsl`, and `shaderfx push screen_off`
@@ -226,3 +226,173 @@ Live 13:31 (sprite 80×16 bound); not yet seen by the user.
 ## 2026-10-23 — status bar cat APPROVED ("omg thats adorable")
 
 `keep/statusbar-cat-approved-20261023.agsl` + `keep/statusbar_sprite-cat-approved-20261023.png`.
+
+## 2026-10-23 — PROPOSED (not built): status-bar cat becomes classic Neko
+User wants the approved pixel cat to be "neko". Assets extracted to
+`~/builds/android/extract/aneko/atlas/` (35 frames of 32x32, black/white oneko art; the current cat is
+16x16 x5 frames). Open decisions BEFORE building: (a) what neko chases in a status bar (nothing exists
+like a cursor: touch point / notification icons / battery / beat-driven targets); (b) keep the shader
+stateless (time-function of iNow) vs. state in StatusBarFx Kotlin; (c) tint white to the current teal/magenta
+palette or keep oneko black/white; (d) 32 px on a ~24 px bar needs a downscale or letting it overflow.
+Live cat untouched; approved copy stays in keep/.
+
+## 2026-10-23 — status bar v4: NEKO built + LIVE (user decisions: downscale, chase left/right at random on notifications, keep white)
+Decisions (user, same day): downscale 32 px -> 40 px (S=1.25, nearest); on a notification she runs LEFT or
+RIGHT at random; keep the classic black/white oneko art (no tint). Built: `statusbar.agsl` v4 + 35-frame
+atlas as `statusbar_sprite.png` (256x160, 8 cols); `StatusBarFx.java` adds `iNekoTime/iNekoDir/iNekoPrev`
+(own clock, a running neko is not restarted within 3 s, so beats/chargers never cut a run) and
+BURST_NOTIF_MS 700 -> 1700 so the run is drawn at full frame rate. Story: startled (awake) -> runs to the
+wall in that direction (420 px/s) -> claws wall -> sit -> scratch -> sit -> look -> sleep (yawn every 34 s);
+beats = startled hop. Rest position = the wall she last ran to (centre before the first notification).
+Also added a rate-limited log line `statusbar gap X..Y bar WxH rects:` (logcat ShaderFx).
+Verified on the real phone: shader compiles (`shaderfx check` PASS), neko asleep with zZ renders crisp,
+notification -> startled -> run -> wall claw -> sit seen in a screen recording. NOT yet judged by the user.
+Old pixel cat kept: keep/statusbar-cat-approved-20261023.agsl + keep/statusbar_sprite-cat-approved-20261023.png
+(restore with `shaderfx restore statusbar`).
+
+## 2026-10-23 — neko v4.1 (two fixes from user feedback + testing)
+1. "it seems to sleep all the time": the idle was sleep-forever after the notification story. Now a 23 s loop:
+   sleep 12 s, yawn 3.5, sit 2, scratch 2, sit 2, look 1.5, repeat (awake ~half the time).
+2. Half of the notifications produced no run (random direction = the wall she was already at). Now the
+   module keeps `nekoF0/nekoF1` (start/end as 0..1 fraction of the free gap, uniform `iNekoF`, replaces
+   `iNekoPrev`): she runs a random 45-100 % of the room in a random direction (flips if no room), claws the
+   wall only if she actually reaches it. Verified in a screen recording: startled -> run left -> sit ->
+   scratch -> sit -> sleep -> loop. Pending user's eyes.
+
+## 2026-10-23 — neko APPROVED ("thats perfect thats so adorable")
+`keep/statusbar-neko-approved-20261023.agsl` + `keep/statusbar_sprite-neko-approved-20261023.png`. Module changes
+(StatusBarFx.java: iNekoTime/iNekoDir/iNekoF, 1.7 s notification burst, gap log line) are in the working tree,
+not committed. Next extraction job: Artificial Koi (see ~/builds/android/extract/scope.md).
+
+## 2026-10-24 — any ANeko skin is now a one-command swap (`tools/aneko_atlas.py`)
+
+User: "i have cloned the repo of the neko app already thats wheee status bar neko is frkm" ->
+"where else can we smuggle in neko" -> chose "pack any skin -> atlas".
+
+**What the clone gives us** (`~/builds/android/extract/aneko/reborn`, upstream
+`pass-with-high-score/ANeko` 2.4.4, LGPL-2.1): `app/src/main/assets/aneko/` = `skin.xml` + 35
+frames of 64x64 oneko art - the source of the approved bar cat. Beyond it: the real motion
+machine (`stop` sit 5 s -> scratch x4 -> `wait` sit/sleep loop x50/yawn L-R / `awake` 750 ms /
+8 move states / 4 wall-claw states, acceleration 160, maxVelocity 100) and a catalog of **438
+skins** in the same format (`pass-with-high-score.github.io/Aneko-skin/skin.json`), plus a
+second hi-res "CodexPet" format (8x9, 192x208 cells, idle/run/wave/jump/fail/wait/review +
+8 look directions) that the app still uses only for downloaded pets.
+
+**Built:** `tools/aneko_atlas.py` (no deps beyond Pillow) and `shaderfx skin` as its operator
+front. `shaderfx skin list` / `shaderfx skin "<catalog name>"` / `shaderfx skin <folder|zip>`,
+plus `--cell`, `--all-frames`, `--install`. A pack writes `<slug>_atlas.png` (8 cols, what the
+shader samples), `_index.txt`, `_skin.json` (state machine, repeats expanded, real durations),
+`_map.json`, `_frames.glsl` and a labelled `_preview.png` into
+`~/builds/android/extract/aneko/atlas/`.
+
+**The trap that made this more than a repacker:** skins do not agree on frame names. Stock
+oneko is `mati`/`kaki`/`rtogi`; Pink Nose Neko is `awake`/`scratch`/`rightclaw` with 31 frames.
+Pointing the shader's hardcoded oneko indices at another skin silently draws the wrong pose
+(she would sleep where she should sit). So the tool resolves every skin to canonical slots
+(`S_SIT1/2`, `S_SCRATCH1/2`, `S_SLEEP1/2`, `S_YAWN1/2/_L/_R`, `S_RUN_R1/2`, `S_RUN_L1/2`,
+`S_WALL_R1/2`, `S_WALL_L1/2`, `S_AWAKE`, `S_HOP`), takes sibling fallbacks for one-frame
+skins (`SIT2 <- SIT1`, `YAWN_L/R <- YAWN1`), and prints every fallback it had to take.
+
+**Shader side:** `statusbar.agsl` now names those slots and keeps them in a
+`// >>> frame ids` / `// <<< frame ids` block; `--install` rewrites just that block from the
+new skin's `_frames.glsl`. The block currently holds the approved oneko ids, and a patch run
+with the stock skin differs from the approved file only by a trailing comment - so the
+identifier rename (`F_MATI1` -> `S_SIT1` &c) changes no value and no look.
+
+**Verified:** stock skin reproduced the live sheet **pixel for pixel** and produced an index
+file identical to `neko_atlas_index.txt`; `shaderfx check` PASS 2026-10-24 01:29; the sheet was
+re-pushed to the phone and read back as identical to the approved atlas, with `statusbar:
+sprite 256x160` in logcat (the hot reload works). Packed for comparison: Neko, Nekocool,
+Marmalade, Socks, Peach, Alien, Pink Nose Neko.
+
+**Not yet done:** no non-oneko skin has been installed on the bar (only the stock sheet was
+pushed, deliberately, so the approved look could not change); `statusbar.agsl` still hardcodes
+the pose timings rather than reading `_skin.json`'s real durations; the CodexPet hi-res format
+is parsed by nothing yet.
+
+## 2026-10-24 — ships: TIE fighter in the shade, droid on the media card
+
+User: "can we keep my quicksettings plus media card as they are but add the T fighter and if they
+have another star wars ship that too?" then "why did you put both into the QS menu can you put
+droid into media?".
+
+**Catalog:** exactly one Star Wars ship exists (`Tie Fighter`, tajas20006). No X-Wing / Falcon /
+Star Destroyer / Interceptor under any spelling. `Droid` is the Android robot, not a droid ship.
+Packed both with `tools/aneko_atlas.py` (`tie-fighter`, `droid`).
+
+**Rule this follows:** the four approved shade shaders (`qs_backdrop`, `qs_post`, `qs_media`,
+`qs_notif`) keep their look. Additions are separate draws: nothing in those files was rewritten
+except `qs_media.agsl`, which gained the droid and still renders the same card under it.
+
+- **TIE fighter** — `qs_ships.agsl` + `qs_ships_sprite.png`, drawn by `ShadeShipsFx`, its own
+  view on the shade **window root**. Crosses every 12 s (5.2 s flight), alternating direction,
+  two-frame bank wobble, 3x = 96 px, at 0.80 of the height. Frames only while the shade is more
+  than 75 % open; nothing at all when closed.
+- **Droid** — `qs_media.agsl` + `qs_media_sprite.png`, bound by `MediaCardFx` as `iSprite`;
+  walks the card's bottom edge right (10 s), left (10 s), then spins on the spot (6 s), 2x =
+  64 px. `iSpriteSize == 0` (sheet missing) makes the shader skip it, so the card can never
+  break because a PNG is absent.
+
+**Two pitfalls, both hit:**
+1. AGSL does not allow a `shader` as a function parameter (`error: parameters of type 'shader'
+   not allowed`) — the sampler must be inlined per sheet (`sampleTie`, `sampleDroid`).
+2. The notification stack is a **sibling of the panel drawn after it**, so a view added to the
+   panel sits UNDER the cards (first attempt: ships invisible behind notifications). The overlay
+   belongs on the shade window root, the same view `PostFx` puts its RenderEffect on. Consequence:
+   the ships are inside `qs_post`'s snapshot and get the chroma-split like everything else.
+
+**Verified:** `shaderfx check` PASS 2026-10-24 01:39 (`qs_ships`, `qs_media` both OK); screenshots
+with the shade open show the TIE crossing at 0.80 height and the droid on the card's bottom edge.
+
+**State:** module + shaders pushed; `qs_post` was switched off for one clean look and switched back
+on. Nothing committed - the tree holds this plus the approved neko work and the atlas tool.
+
+## 2026-10-24 — screen-off wasn't switching: the scope entry was `android`, not `system`
+
+User: "check why screen off didnt switch to our new shaderfx build bc it should have i rebooted".
+It had rebooted (uptime matched) and the module was still not in system_server.
+
+**Cause.** LSPosed's scope entry for system_server is the special package name **`system`**, not
+`android`. `android` is the framework *resource* package; nothing is ever launched for it, so the
+entry is inert. The port set `android` (the name `handleLoadPackage` reports at runtime), which
+looks right in `scope ls` and injects nowhere. Evidence: LSPosed's boot log shows system_server
+(pid 1754, uid 1000) loading only the modules whose scope row says `system`:
+`disableaudiofocus`, `xaudiocapture`, `iconify` — never `dev.marx.shaderfx`; and in
+`/data/adb/lspd/config/modules_config.db` the old `colorfademod` has `(852,'system',0)` while
+shaderfx had `(1190,'android',0)`. `hooks_android.txt` never appearing was the symptom.
+
+**Fix applied 2026-10-24:** `scope add dev.marx.shaderfx system/0`, `scope rm dev.marx.shaderfx
+android/0`. The scope now reads `com.android.systemui` + `system`. Takes effect at the next boot:
+LSPosed reads system_server's scope only when that process starts, so a reinstall or SystemUI
+restart can never load it - this is reboot-only, unlike every SystemUI surface.
+
+**Rule for future modules:** in LSPosed, scope `system` = system_server; `android` = nothing.
+`LoadPackageParam.packageName` is "android" inside system_server, but the scope name is `system`.
+
+## 2026-10-28 -- temperature pill + neko without the beat hop + neko scratches the pill when hot (user)
+
+**User asks (replacing the Battery Monitor app, which only showed the temp and kept landing in the
+island pill):** battery temperature in the status bar, in its OWN little pill drawn like the clock and
+battery pills: cut-out letters (the backdrop shows through), same green; at >= 40 C it turns the
+magenta-red of the user's UI. Neko stops hopping to the music ("super repetitive") and just does
+normal neko things; when the temperature is hot, neko scratches the temp pill.
+**Measured (screenshots 10-28):** clock chip = Iconify gradient #00FFA3 -> #00FFB2 left to right
+(renders #00FDA5), 44 px tall (y 11..55), fully round ends; magenta-red = the dock icons' #FC0060
+(Iconify accents #FF004C/#FF004D are the same family); font = the Storopia overlay
+(/product/fonts/Storopia.ttf); battery temp now 32.4 C (dumpsys battery).
+**Plan (Claude):** StatusBarFx reads EXTRA_TEMPERATURE from the battery broadcast it already gets ->
+iTemp (C), iHot (>= 40, back below 39), iHotTime (s since it got hot); a second optional image
+`iGlyphs` = statusbar_glyphs.png (digits + degree sign rendered from Storopia at the clock's digit
+height by tools/make_temp_glyphs.py, metrics written into the shader between markers). The pill sits
+at the right end of neko's gap, so she walks to it: while hot she runs there and claws it (the
+wall-claw frames), with sit pauses; afterwards she rests next to it. Beat hop removed (the bar's beat
+bursts stay). Notifications don't move her while she is scratching.
+**Built + LIVE 2026-10-28 03:04 (uncommitted, user to judge):** module rebuilt (`./gradlew assembleDebug`;
+`--offline` no longer works, AGP 9.1.0 left the Gradle cache) + installed + SystemUI restarted;
+`shaderfx push statusbar` sends statusbar_sprite_glyphs.png along (its `_sprite*` glob). Pill at the
+right end of the gap (left of the net speed), Storopia at 32 px + 2 px stroke at 4x = the clock's
+weight, 44 px tall, centred on the 67 px bar. Test via `dumpsys battery set temp 415` (reset:
+`dumpsys battery reset`): pill turned #FC0060 "42", neko ran to it and clawed it. v4 kept as
+keep/statusbar-neko-beathop-20261028.agsl (+ _sprite png). The ShaderEditor island chip ("normal ·
+ri... 73%") is not one of the bar's leaf views, so neko can walk over it -- not changed.
+- 10-28 03:05 (user: "shrink it to the size of the battery one and shorter than that too"): pill 34 px tall (= battery pill), pad 9, glyphs at 25 px.

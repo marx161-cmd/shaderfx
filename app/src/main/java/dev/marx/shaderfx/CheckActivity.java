@@ -30,7 +30,7 @@ public class CheckActivity extends Activity {
     private static final String TAG = "ShaderFxCheck";
     private static final File DIR = new File("/data/local/tmp/shaderfx");
     private static final String[] AGSL = {"qs_backdrop", "qs_post", "qs_media", "qs_notif",
-            "charging", "unlock", "back_arrow", "volume", "statusbar", "reveal"};
+            "charging", "unlock", "back_arrow", "volume", "statusbar", "reveal", "qs_ships"};
     private final StringBuilder report = new StringBuilder();
 
     @Override
