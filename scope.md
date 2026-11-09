@@ -478,3 +478,21 @@ style as the temp glyphs). Neko climbs the ring (user wish).
   temperature pill (title scrolls under it). Up top only crawl / sleep / yawn / claw; scratching the pill is a
   regular pastime (3 s, then back to the ring top). After climbing up she first crawls onto the ring (was:
   slept floating left of it). Copy: keep/cutout-approved-path-20261109.agsl.
+
+## 2026-11-09 — Dictation look on the camera ring (user: on/off, red / grey / green flash)
+
+User: "going red for dictating, maybe a different shape than the normal, the ring glitched or flared out;
+grey for working; flashing green for sending back". No countdown.
+- SpectreBoard tags its dictation notification with `dev.marx.dictation.state` = rec | busy | done | fail.
+  DownloadProgressHook reads that first (before the download package filter), never tracks it as a
+  download, and reports removal of that key as null. CutoutFx: iDict (0/1 rec/2 busy), iDictTime, iDictDone;
+  "fail" reuses the red error blink. Full frame rate while a dictation runs.
+- cutout.agsl dictLayer: REC = hot red ring with flame tongues licking outwards, breathing, glitch frames
+  (slices jump sideways, RGB split), pops in from 0.6x. BUSY = red collapses into a grey ring with a slow
+  sweeping bright arc. DONE = green flash, dip, flash, plus a shock ring flying out (1 s). Dictation owns the
+  ring while it runs (a download underneath is hidden until it ends).
+- Installed + live 19:17 (shader compiled with the new uniforms). Not yet seen by the user.
+- 2026-11-09 19:47 v2 after the user's first look ("cool 🔥" but "a bit pink", "way thinner with shorter spikes,
+  not taking over up there"): own DICT_RED #FF080F instead of PILL_HOT, no pink fringes/centre, ring 0.6x the
+  stroke (was 1.3x), flame tongues 8 + 1.5 px (was 26 + 6), smaller glitch jumps. v1 copy in the session
+  scratchpad only. Live, awaiting the user's look.

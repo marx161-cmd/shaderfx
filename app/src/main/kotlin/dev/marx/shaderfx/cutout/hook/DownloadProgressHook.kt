@@ -61,6 +61,12 @@ object DownloadProgressHook {
     var onPackageChanged: ((String?) -> Unit)? = null
     var onActivity: (() -> Unit)? = null
 
+    // SpectreBoard dictation (scope.md 2026-11-09): its notification carries EXTRA_DICTATION =
+    // rec | busy | done | fail; null = gone. Drawn by the ring as its own look, never as a download.
+    private const val EXTRA_DICTATION = "dev.marx.dictation.state"
+    var onDictation: ((String?) -> Unit)? = null
+    @Volatile private var dictationKey: String? = null
+
     fun clearActiveDownloads() {
         activeDownloads.clear()
         completedIds.clear()
@@ -88,6 +94,12 @@ object DownloadProgressHook {
     fun processNotification(sbn: Any) {
         val pkg = getPackageName(sbn) ?: return
         logDebug { "seen notif pkg=$pkg" }
+
+        getNotification(sbn)?.extras?.getString(EXTRA_DICTATION)?.let { st ->
+            dictationKey = getKey(sbn)
+            onDictation?.invoke(st)
+            return
+        }
 
         if (!IndicatorState.enabled || pkg !in IndicatorState.selectedPackages) return
 
@@ -298,6 +310,11 @@ object DownloadProgressHook {
         val pkg = getPackageName(sbn) ?: return
         val id = getKey(sbn) ?: return
         logDebug { "removed notif key=$id reason=$reason" }
+        if (id == dictationKey) {
+            dictationKey = null
+            onDictation?.invoke(null)
+            return
+        }
         completedIds.remove(id)
 
         val wasTracking = activeDownloads.remove(id) ?: return

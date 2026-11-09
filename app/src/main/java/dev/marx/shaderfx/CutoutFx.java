@@ -39,6 +39,10 @@ public final class CutoutFx implements Choreographer.FrameCallback {
     private static long dlAt = -1, finishAt = -1, errorAt = -1, changeAt = -1;
     private static RingSource ring;
 
+    // ---- SpectreBoard dictation (scope.md 2026-11-09): on/off ring, red rec, grey busy, green done ----
+    private static int dict;                    // 0 none, 1 recording, 2 transcribing
+    private static long dictAt = -1, dictDoneAt = -1;
+
     /** Ring geometry from the canvas indicator (calibrated phdp circle). */
     public interface RingSource {
         RectF bounds();      // screen px, null if unknown
@@ -104,6 +108,17 @@ public final class CutoutFx implements Choreographer.FrameCallback {
     /** A notification was posted (StatusBarFx): neko is startled. */
     static void onNotification() {
         cat.onNotification();
+        kick();
+    }
+
+    /** rec | busy | done | fail | null (notification gone). */
+    public static void onDictation(String st) {
+        long now = SystemClock.elapsedRealtime();
+        if ("rec".equals(st)) { if (dict != 1) dictAt = now; dict = 1; }
+        else if ("busy".equals(st)) { if (dict != 2) dictAt = now; dict = 2; }
+        else if ("done".equals(st)) { if (dict != 0) dictDoneAt = now; dict = 0; }
+        else if ("fail".equals(st)) { if (dict != 0) errorAt = now; dict = 0; }
+        else dict = 0;
         kick();
     }
 
@@ -183,6 +198,7 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         return Math.abs(shown - target) > 0.002f
                 || (finishAt >= 0 && now - finishAt < 2500)
                 || (errorAt >= 0 && now - errorAt < 1500)
+                || dict != 0 || (dictDoneAt >= 0 && now - dictDoneAt < 1200)
                 || (dlAt >= 0 && progress >= 0 && now - dlAt < 4000)
                 || cat.busy();
     }
@@ -267,6 +283,9 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         FILE.set("iFinishTime", age(finishAt, now));
         FILE.set("iErrorTime", age(errorAt, now));
         FILE.set("iChangeTime", age(changeAt, now));
+        FILE.set("iDict", dict);
+        FILE.set("iDictTime", dict != 0 ? age(dictAt, now) : 999f);
+        FILE.set("iDictDone", age(dictDoneAt, now));
 
         String nm = name;
         int nn = Math.min(nm.length(), MAX_CHARS);

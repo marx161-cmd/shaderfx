@@ -26,6 +26,9 @@ uniform float iDlTime;         // s since this download appeared (999 none)
 uniform float iFinishTime;     // s since the last finish (999)
 uniform float iErrorTime;
 uniform float iChangeTime;     // s since the progress last changed
+uniform float iDict;           // SpectreBoard dictation: 0 none, 1 recording, 2 transcribing
+uniform float iDictTime;       // s in this dictation state (999 none)
+uniform float iDictDone;       // s since the text came back (999)
 uniform float iName[64];
 uniform float iNameN;
 uniform float iNameW;         // its width in px (module, from the atlas metrics)
@@ -241,9 +244,82 @@ vec4 cat(vec2 p) {
 
 vec2 ringDir(float a) { return vec2(sin(a), -cos(a)); }   // 0 = top, clockwise
 
+const vec3 DICT_RED = vec3(1.0, 0.03, 0.06);    // user 2026-11-09: "less pink" (PILL_HOT read pink)
+
+// ---- dictation (user 2026-11-09): on/off, no countdown. RED + flared + glitching while the mic is
+// on, GREY with a slow sweep while comrade transcribes, a GREEN flash when the text comes back.
+float bandAt(float dist, float r, float sw) { return clamp(0.5 * sw + 0.5 - abs(dist - r), 0.0, 1.0); }
+
+vec4 dictLayer(vec2 p) {
+    float sw = iRing.w, r = iRing.z;
+    vec4 o = vec4(0.0);
+    if (iDict > 0.5 && iDict < 1.5) {
+        float tick = floor(iTime * 16.0);
+        float intro = smoothstep(0.0, 0.25, iDictTime);
+        // glitch frames: horizontal slices jump sideways, RGB splits
+        float gl = step(0.7, hash11(tick + 7.0)) + (1.0 - intro);
+        float slice = floor(p.y / 4.0);
+        vec2 q = p;
+        q.x += gl * (hash11(slice + tick * 13.0) - 0.5) * 10.0 * step(0.55, hash11(slice * 3.1 + tick));
+        vec2 d = q - iRing.xy;
+        float dist = length(d);
+        float ang = atan(d.x, -d.y);
+        // flare: tongues licking outwards, slowly turning
+        float f1 = 0.5 + 0.5 * sin(ang * 7.0 + iTime * 2.3);
+        float f2 = 0.5 + 0.5 * sin(ang * 11.0 - iTime * 3.7 + 1.3);
+        float f3 = 0.5 + 0.5 * sin(ang * 3.0 + iTime * 1.1);
+        float tongue = pow(f1 * f2, 3.0) * 8.0 + f3 * 1.5;   // v2: short spikes (v1 26 + 6)
+        float breathe = 0.85 + 0.15 * sin(iTime * 5.0);
+        float rr = r * mix(0.6, 1.0, intro);
+        float split = 1.0 + gl * 2.0;
+        float th = max(2.0, sw * 0.6);                                // v2: thin (v1 1.3x the stroke)
+        float cr = bandAt(length(d + vec2(split, 0.0)), rr, th);
+        float cg = bandAt(dist, rr, th);
+        float cb = bandAt(length(d - vec2(split, 0.0)), rr, th);
+        float out_ = max(0.0, dist - rr - 0.5 * th);
+        float flare = exp(-out_ / (1.5 + tongue)) * step(rr, dist) * 0.55 * breathe;
+        float inner = (1.0 - smoothstep(0.0, 3.0, max(0.0, rr - 0.5 * th - dist))) * 0.25;
+        vec3 core = vec3(cr, cg * 0.04, cb * 0.08);                 // red, split fringes only on glitches
+        vec3 col = core + DICT_RED * (flare + inner * step(dist, rr));
+        col += vec3(1.0, 0.35, 0.25) * cg * 0.2 * breathe;          // warm hot centre line, no pink
+        float a = clamp(max(max(cr, max(cg, cb)), flare + inner * step(dist, rr)), 0.0, 1.0);
+        o = vec4(col * intro, a * intro);
+    } else if (iDict > 1.5) {
+        vec2 d = p - iRing.xy;
+        float dist = length(d);
+        float ang = atan(d.x, -d.y); if (ang < 0.0) ang += 2.0 * PI;
+        float t = ang / (2.0 * PI);
+        float fade = smoothstep(0.0, 0.2, iDictTime);
+        float band = bandAt(dist, r, sw);
+        float head = fract(iTime * 0.9);
+        float behind = fract(head - t);                              // 0 at the head, grows behind it
+        float sweep = exp(-behind * 7.0);
+        float glow = (1.0 - smoothstep(0.0, 14.0, max(0.0, abs(dist - r) - 0.5 * sw))) * sweep * 0.35;
+        vec3 grey = vec3(0.62, 0.66, 0.68);
+        float a = band * (0.35 + 0.65 * sweep) + glow;
+        // the red ring collapses into the grey one
+        float red = (1.0 - fade) * bandAt(dist, r + 6.0 * fade, max(2.0, sw * 0.6));
+        o = vec4(grey * a + DICT_RED * red, clamp(max(a, red), 0.0, 1.0));
+    }
+    if (iDictDone < 1.0) {
+        vec2 d = p - iRing.xy;
+        float dist = length(d);
+        float u = iDictDone;
+        float blink = 1.0 - step(0.18, u) * (1.0 - step(0.3, u)) * 0.7;   // flash, dip, flash
+        float base = bandAt(dist, r, sw * (1.0 + 1.5 * (1.0 - u))) * (1.0 - u) * blink;
+        float wave = bandAt(dist, r + u * 70.0, sw * (1.0 + 2.0 * u)) * pow(1.0 - u, 1.5);
+        float halo = (1.0 - smoothstep(0.0, 30.0, abs(dist - r))) * (1.0 - u) * 0.5 * blink;
+        float a = clamp(base + wave + halo, 0.0, 1.0);
+        vec3 col = mix(vec3(0.85, 1.0, 0.92), PILL_A, u) * a;
+        o = vec4(col + o.rgb * (1.0 - a), a + o.a * (1.0 - a));
+    }
+    return o;
+}
+
 // ---- the ring ---------------------------------------------------------------------------------
 vec4 ringLayer(vec2 p) {
     if (iRing.z <= 0.0) return vec4(0.0);
+    if (iDict > 0.5) return dictLayer(p);              // dictation owns the ring while it runs
     bool on = iProgress >= 0.0;
     bool fin = iFinishTime < 1.2, err = iErrorTime < 1.0;
     vec2 d = p - iRing.xy;
@@ -255,7 +331,7 @@ vec4 ringLayer(vec2 p) {
         float off = abs(dist - r);
         float a = (1.0 - smoothstep(0.0, 0.5 * sw + 1.0, off)) * 0.16 + (1.0 - smoothstep(0.0, 18.0, max(0.0, off - 0.5 * sw))) * 0.08;
         o = vec4(PILL_A * a, a);
-        if (!fin && !err) return o;
+        if (!fin && !err && iDictDone >= 1.0) return o;
     }
     float ang = atan(d.x, -d.y); if (ang < 0.0) ang += 2.0 * PI;
     float t = ang / (2.0 * PI);
@@ -296,6 +372,10 @@ vec4 ringLayer(vec2 p) {
         float u = iErrorTime;
         float band = clamp(0.5 * sw + 0.5 - abs(dist - r), 0.0, 1.0) * (1.0 - u) * step(0.5, fract(u * 6.0));
         o = vec4(o.rgb * (1.0 - band) + vec3(1.0, 0.0, 0.3) * band, max(o.a, band));
+    }
+    if (iDictDone < 1.0) {
+        vec4 dl = dictLayer(p);
+        o = vec4(dl.rgb + o.rgb * (1.0 - dl.a), dl.a + o.a * (1.0 - dl.a));
     }
     return o;
 }

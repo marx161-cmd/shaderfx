@@ -241,6 +241,7 @@ object CutoutHook {
         DownloadProgressHook.onProgressChanged = { pr -> onView { progress = pr; CutoutFx.onProgress(pr) } }
         DownloadProgressHook.onDownloadComplete = { haptic(); onView { progress = 100; CutoutFx.onProgress(100) } }
         DownloadProgressHook.onDownloadCancelled = { onView { showError(); CutoutFx.onError() } }
+        DownloadProgressHook.onDictation = { st -> onView { CutoutFx.onDictation(st) } }
         DownloadProgressHook.onActiveCountChanged = { count ->
             onView { activeDownloadCount = count; CutoutFx.onCount(count) }
             if (count > 0) NetworkSpeedMonitor.start() else NetworkSpeedMonitor.stop()
