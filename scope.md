@@ -676,3 +676,6 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   hologram beam from the rail, lens-complement colours. Readable first.
 - Open (asked 01:05): temp readout symbol or drop it; fate of the drawn battery icon (hero/nap spot vs dropped);
   Tix clock unchanged = assumed yes.
+- 2026-11-10 01:07 CORRECTION (user: "Temp. Not battery lol"): `☭32` is the TEMPERATURE readout (degrees C). So:
+  ring -> `☭32` temp · `⛧5.2` download MB/s · flipped-⛧ `0.1` upload MB/s · BATTERY = the user's drawn icon (cut-out %,
+  drain/line rule, neko sleeps on it while charging) · TIX CLOCK far right. No pills anywhere. Spec v1 = FINAL.
