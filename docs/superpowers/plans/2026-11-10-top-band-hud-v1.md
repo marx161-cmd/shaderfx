@@ -46,7 +46,7 @@
   `void recollect(int group, long nowMs)` (all batted pips of the group return, lit count restored to the digit);
   `void hourly(long nowMs)` (recollect all groups);
   `boolean lit(int pip)`, `float offset(int pip, long nowMs)` (0 = in place, 1 = fully rolled away, eased), `int group(int pip)`,
-  `float[] pack(long nowMs)` (27 floats: `lit ? 1 : 0` + `offset` * 2 → shader decodes `floor(v/2)`=offset bucket, no: pack as `lit*1 + offset*0.5`? — decide: `v = (lit ? 1f : 0f) + 2f * offset`, offset in [0,1], shader reads `lit = fract(v) == 0 && v < 2 ? ...` is ambiguous → use TWO arrays instead: `float[] litPack()` (27 of 0/1) and `float[] offsetPack(long nowMs)` (27 of 0..1)).
+  `float[] litPack()` (27 floats of 0/1) and `float[] offsetPack(long nowMs)` (27 floats 0..1, eased roll-out).
 - Consumes: nothing.
 
 - [ ] **Step 1: Add JUnit to `app/build.gradle.kts`** — in `dependencies { }` add `testImplementation("junit:junit:4.13.2")`.
@@ -121,7 +121,7 @@
 ### Task 5: `shaderfx` tool learns the `cutout` surface
 
 **Files:**
-- Modify: `~/bin/shaderfx:14` (`SURFACES` += ` cutout`), `:44-56` (`cmd_push`: also push `shaders/live/cutout_*.png` — font, shapes), `cmd_test` (add `cutout) record cutout 4 'echo 50 > /data/local/tmp/shaderfx/hud_debug.txt; sleep 3; rm …' …` is NOT possible before Task 9; add instead: `cutout) ensure; sh_ "rm -f $LIVE/hud_lens.txt"; screenshot top 330 px to /tmp/claude…/cutout_test.png` — exact: `ad exec-out screencap -p > "$REPO/.test/cutout.png" && python3 -c 'crop 0,0,1280,330'`), header comment line 6.
+- Modify: `~/bin/shaderfx:14` (`SURFACES` += ` cutout`), `:44-56` (`cmd_push`: also push `shaders/live/cutout_*.png` — font, shapes), `cmd_test` (add `cutout) ensure; sh_ "rm -f $LIVE/hud_lens.txt"; ad exec-out screencap -p > "$REPO/.test/cutout.png" && python3 -c '<crop 0,0,1280,330 of that file in place>'` — lens must be off for a screenshot to show the band), header comment line 6.
 - Note: the tool lives in `~/bin`, not the repo; after editing, copy it to `tools/shaderfx.sh` in the repo for history (`cp ~/bin/shaderfx tools/shaderfx.sh`).
 
 - [ ] **Step 1: Edit the tool** as above.
