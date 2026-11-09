@@ -560,3 +560,16 @@ is needed for the island pill and the pip storage."
   on events. Preview battery_v2_preview.png sent 01:00.
 - 2026-11-10 01:00 DECIDED (user): Tix pips SHUFFLE ONLY BY THE CAT — no timer. Minute changes only light/unlight a pip
   in place; positions change only when neko bats them.
+
+## 2026-11-10 00:36 — SPIKE RESULT (background capture for the band lens) — code is THROWAWAY (SpikeBehind.java, iBehind block)
+- (Clock note: the 00:45/01:00 labels on the two entries above were estimates; real times ~00:20-00:30.)
+- Mechanism that works on this ROM: `IWindowManager.captureDisplay(0, CaptureArgs{crop 1280x330, frameScale 0.25}, sync listener)`
+  (same call as SystemUI's ImageCaptureImpl) -> ScreenshotHardwareBuffer -> Bitmap.wrapHardwareBuffer -> BitmapShader ->
+  `uniform shader iBehind`. Self-exclusion = SurfaceControl.Transaction.setSkipScreenshot(our overlay, true). All via
+  reflection (module compiles against the public SDK). DisplayCaptureArgs/display tokens are NOT reachable from SystemUI
+  on Android 16 (moved to DisplayControl); setExcludeLayers exists only for layer captures.
+- Numbers: capture avg ~12 ms, max 25-35 ms, 0 failures, buf 320x82. CPU SystemUI: off 31-46 %, 10 Hz 28-41 % (free),
+  30 Hz 67-97 % (+0.4 core). SurfaceFlinger unchanged (35-50 %). SystemUI frames @30 Hz: 3.4 % janky, p90 19 ms, p95 24 ms.
+- CONSEQUENCE: skip-screenshot hides the band from ALL screenshots/recordings (incl. adb screencap) while the lens runs.
+  Open: whether ScreenCapture.capture(...).setIncludeSystemOverlays(false) (new flagged API) could exclude us without
+  the skip flag. User's visual verdict pending.
