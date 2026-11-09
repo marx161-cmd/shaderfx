@@ -656,3 +656,13 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   showing the band while the lens runs (unless includeSystemOverlays works).
 
 - 2026-11-10 00:52 user: probe lens stays ON on the phone during the build ("doesnt matter keep it in").
+
+## 2026-11-10 00:58 — SPEC v1 corrections from the user's review
+- ORDER on the rail, ring -> right edge: TEMP PILL (closest to the middle) · NET SPEED · BATTERY · TIX CLOCK (far right).
+  (Replaces the PROPOSED order above.)
+- NET SPEED = NUMBERS in MB/s, not pips ("so I don't go crazy guessing"): Storopia cut-out digits in the pill language,
+  PROPOSED format one row `↓0.42 ↑0.03` MB/s (down first, 2 significant digits, unit once; < 0.01 shows `0.00`).
+- CHARGING makes neko SLEEP ON THE BATTERY (the nap trigger = charger connected; hot stays = scratching the temp pill).
+- TAP on the band = NEKO RUNS TO WHERE YOU TAPPED (replaces the scold). PROPOSED: if the tap lands on a knocked-over
+  object she sets it upright on arrival (that is how you repair things); tapping empty rail = she just comes over.
+  Self-repair of pips on the hour stays.
