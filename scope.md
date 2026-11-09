@@ -553,3 +553,10 @@ is needed for the island pill and the pip storage."
   charging/low/hot variants -> SDF morph). Baked by a new tools/make_sdf_atlas.py (ImageMagick raster -> scipy EDT ->
   one PNG + metrics row, bound as `uniform shader iShapes`). Only the battery needs it; pips/slabs/dots stay analytic,
   neko stays pixel art. User drops files in ~/drop/battery*.svg.
+- 2026-11-10 01:00 DECIDED (user): battery icon = user's cyberpunk battery (drop/cyberpunk-battery-icon…png, alpha mask
+  is the source; SVG is a 268-path trace, ignored). Rule: FILLED part = solid slab with the hammer-and-sickle AND the
+  percentage digits (Storopia) CUT OUT; the fill DRAINS with charge; in the DRAINED part everything flips to LINES
+  (body outline, emblem outline, digit strokes). Small size renders the body eroded 2 px (drops hairlines); hero size 2x
+  on events. Preview battery_v2_preview.png sent 01:00.
+- 2026-11-10 01:00 DECIDED (user): Tix pips SHUFFLE ONLY BY THE CAT — no timer. Minute changes only light/unlight a pip
+  in place; positions change only when neko bats them.
