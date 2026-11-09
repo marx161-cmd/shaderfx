@@ -546,3 +546,6 @@ is needed for the island pill and the pip storage."
 - 2026-11-10 00:25 user: "We have a cute little cat. We can make it walk behind holograms, hit at them, make them fall
   over, whatever." => readouts become hologram OBJECTS on the floor line (projected), two lanes (behind / in front),
   neko can bat them (glitch), tip them (fall + re-project), nap on the warm battery. Proposal pending (see reply).
+- 2026-11-10 00:35 DECIDED: clock = TIX clock (user: "i like the tix one"). Neko = WILD (frequent mischief, slabs stay
+  knocked over), tap on the band = scolding -> everything snaps upright. Berlin clock / polar ring rejected.
+  Open: pip shuffle cadence (4 s vs beat-locked), colours, 24 h.
