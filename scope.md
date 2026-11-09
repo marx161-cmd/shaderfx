@@ -539,3 +539,7 @@ is needed for the island pill and the pip storage."
   excluding our own overlay layer. Wallpaper-side export (ShaderEditor) rejected: home-only.
 - NEXT = SPIKE (throwaway flag in CutoutFx): can we capture the strip into a GPU buffer, excluding our overlay, at
   >= 15-30 Hz, and what does a sample cost? Measure over orrery, a docked video, Termux. Then design B with iBehind.
+- 2026-11-10 00:20: DECIDED — stock right cluster (clock chip, battery, kB/s) is hidden by the USER via settings, not by
+  our hook ("I can answer that with yes" / "All off"); bar verified empty right of the ring except our temp pill (now at
+  the far right by the gap rule). The band owns ring -> right edge. Lineage keys unchanged (status_bar_clock=0,
+  battery_style=3), so the chips came from elsewhere (Iconify?) — user to say where they were switched off.
