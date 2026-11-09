@@ -91,6 +91,44 @@ final class StatusBarFx implements Choreographer.FrameCallback {
     private int spriteW, spriteH;
     private long spriteMtime = -1, spriteCheck;
 
+    /** CutoutFx (scope.md 2026-11-09): neko + the temperature pill are drawn there now. */
+    static boolean nekoBusy() {
+        StatusBarFx i = instance;
+        if (i == null) return false;
+        long now = SystemClock.elapsedRealtime();
+        return i.hot || (i.nekoAt >= 0 && now - i.nekoAt < 12_000);
+    }
+
+    static float barHeight() { StatusBarFx i = instance; return i != null ? i.bar.getHeight() : 67f; }
+    static float gapX0() { StatusBarFx i = instance; return i != null ? i.gap[0] : 0f; }
+    static float gapX1() { StatusBarFx i = instance; return i != null ? i.gap[1] : 0f; }
+    static boolean isHot() { StatusBarFx i = instance; return i != null && i.hot; }
+    /** Left edge of the temperature pill (approximate, ~ statusbar/cutout.agsl pillX0), -1 if none. */
+    static float pillLeft() {
+        StatusBarFx i = instance;
+        if (i == null || i.tempC < 0f || i.gap[1] - i.gap[0] < 160f) return -1f;
+        return i.gap[1] - 8f - 77f;
+    }
+
+    /** Neko's clock, the bar geometry and the temperature for cutout.agsl (bar coords = screen coords). */
+    static void feed(ShaderFile f) {
+        StatusBarFx i = instance;
+        if (i == null) return;
+        long now = SystemClock.elapsedRealtime();
+        i.collectGeometry();
+        f.set("iBar", i.bar.getWidth(), i.bar.getHeight());
+        f.setArray("iRects", i.rects);
+        f.set("iRectN", i.rectN);
+        f.set("iGap", i.gap[0], i.gap[1]);
+        f.set("iNekoTime", i.nekoAt < 0 ? 999f : Math.min(999f, (now - i.nekoAt) / 1000f));
+        f.set("iNekoDir", i.nekoDir);
+        f.set("iNekoF", i.nekoF0, i.nekoF1);
+        f.set("iTemp", i.tempC);
+        f.set("iHot", i.hot ? 1f : 0f);
+        f.set("iHotTime", i.hotAt < 0 || !i.hot ? 0f : Math.min(999f, (now - i.hotAt) / 1000f));
+        f.set("iLevel", Math.max(0f, i.battery));
+    }
+
     static void install(ClassLoader cl) {
         Class<?> psbv = XposedHelpers.findClass("com.android.systemui.statusbar.phone.PhoneStatusBarView", cl);
         XposedBridge.hookAllConstructors(psbv, new XC_MethodHook() {
@@ -228,6 +266,7 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         eventKind = kind;
         eventAt = now;
         eventSeed = (float) Math.random();
+        if (kind == 0) CutoutFx.onNotification();                      // top-band neko (scope.md 2026-11-09)
         if (kind == 0 && !hot && (nekoAt < 0 || now - nekoAt > 3000)) {   // a running (or scratching) neko is not restarted
             nekoF0 = nekoF1;
             nekoDir = Math.random() < 0.5 ? -1f : 1f;
@@ -396,6 +435,7 @@ final class StatusBarFx implements Choreographer.FrameCallback {
             s.setInputShader("iGlyphs", g);
             FILE.set("iGlyphsSize", glyphs.width(), glyphs.height());
         }
+        FILE.set("iNekoElsewhere", CutoutFx.live() ? 1f : 0f);   // cutout.agsl draws her + the pill
         FILE.set("iTemp", tempC);
         FILE.set("iHot", hot ? 1f : 0f);
         FILE.set("iHotTime", hotAt < 0 || !hot ? 0f : Math.min(999f, (now - hotAt) / 1000f));

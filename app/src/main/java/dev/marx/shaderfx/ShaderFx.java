@@ -15,6 +15,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
  *                               VolumeFx        (volume.agsl, the volume dialog)
  *                               StatusBarFx     (statusbar.agsl, event bursts on the status bar)
  *                               RevealFx        (reveal.agsl, the screen-on reveal mask)
+ *                               CutoutHook      (phdp download ring + cutout tap -> dev.marx.guake.TOGGLE)
  * Each hook set is the 1:1 port of the module it replaces; a shader that fails to compile
  * leaves that surface stock. status/hooks_<process>.txt proves the hooks are resident.
  */
@@ -42,6 +43,7 @@ public class ShaderFx implements IXposedHookLoadPackage {
             run("VolumeFx", () -> VolumeFx.install(lp.classLoader));
             run("StatusBarFx", () -> StatusBarFx.install(lp.classLoader));
             run("RevealFx", () -> RevealFx.install(lp.classLoader));
+            run("CutoutHook", () -> dev.marx.shaderfx.cutout.hook.CutoutHook.install(lp.classLoader));
             Status.write("hooks_systemui", "loaded " + Status.now() + " pid=" + Process.myPid());
         }
     }

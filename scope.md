@@ -397,3 +397,84 @@ keep/statusbar-neko-beathop-20261028.agsl (+ _sprite png). The ShaderEditor isla
 ri... 73%") is not one of the bar's leaf views, so neko can walk over it -- not changed.
 - 10-28 03:05 (user: "shrink it to the size of the battery one and shorter than that too"): pill 34 px tall (= battery pill), pad 9, glyphs at 25 px.
 - 10-28 03:20 (user: "perfect now its uniform"): the pill is part of content() -- the bursts (beat/notification/charger) tear and ghost it with the rest of the bar; neko stays on top.
+
+## 2026-11-09 — Cutout surface: phdp ring + labels ported in, cutout tap = Guake trigger
+
+User: take over the camera-ring module (`eu.hxreborn.phdp` 2.11.0, GPL-3.0) incl. its text
+(percent + filename, currently also showing ShaderEditor's ring-mode progress); **no app icons**;
+"different rings later". Plus a tap on the camera hole fires the Guake toggle
+(crDroid/GUAKE_TERMUX_SCOPE.md).
+
+- Ported 1:1 (Kotlin, `app/src/main/kotlin/dev/marx/shaderfx/cutout/`): download tracking,
+  ring renderers, finish effects, labels, badge, speed. Dropped: app icon, Duo integration,
+  settings UI. Hooks rewritten on the legacy API in `CutoutHook.kt`. No androidx (3 helpers in
+  `util/Compat.kt`). This makes shaderfx GPL-3.0 if it is ever published.
+- Settings: `/data/local/tmp/shaderfx/cutout_prefs.xml` = copy of the user's phdp_settings.xml,
+  same keys, polled every 2 s (live-editable).
+- Tap: down+up inside the cutout box (+14 dp), no drag, < 350 ms, on PhoneStatusBarView →
+  haptic + broadcast `dev.marx.guake.TOGGLE`; drags still pull the shade.
+- Order: 1:1 look first; an AGSL ring is a later, separate step.
+
+## 2026-11-09 — Cutout surface live, tap moved to an input monitor; user: "looks great"
+
+- The phone reports no cutout (FLAG_MASK_DISPLAY_CUTOUT); phdp always drew around its stand-in
+  circle + the user's calibration offset. The camera (~y 102) sits mostly below the 67 px status
+  bar, so the status-bar touch hook missed it. Tap now = SystemUI `InputMonitorCompat`
+  (back-gesture style, consumes nothing) inside the calibrated ring box + 14 dp. Verified:
+  tap at (640,102) fires `dev.marx.guake.TOGGLE`, tap at (640,400) does not.
+- Known: the app under the hole still gets that tap too (monitors cannot un-deliver it).
+- Test hook: set `test_progress` in cutout_prefs.xml to 0..99 (shows), 100 (finish + clear), -1 idle.
+- phdp unticked in LSPosed by the user; uninstall it once this has run a while.
+
+## 2026-11-09 — Ring survives SystemUI restarts
+
+phdp's tracker only learned progress from new posts, so after a SystemUI restart the ring stayed blank until
+the app posted again (ShaderEditor's 36 % ring status never changed -> ring gone all morning). CutoutHook now
+hooks NotificationListener.onListenerConnected and feeds getActiveNotifications() to the tracker. Verified:
+restart -> "seeded ring from 15 active notifications" -> ring back at 36 %. (The island bar has the same gap
+— user declined a fix, "I can wait"; it returns on the app's next post.)
+
+## 2026-11-09 — ONE top-band shader: ring + text + neko together (user: "YES … then neko can climb up the ring")
+
+Why: the point of porting phdp was to have everything in our shader, so neko can interact with the ring
+and things can be positioned sensibly. statusbar.agsl is a RenderEffect on PhoneStatusBarView (1280x67)
+and cannot paint below the bar, where most of the ring is (y ~23..180).
+Decided:
+- New surface `cutout.agsl` (live, /data/local/tmp/shaderfx/) in a full-width TOP-BAND overlay window
+  (status bar + camera area). Draws the progress ring, percent + filename text, and NEKO.
+- Neko moves out of statusbar.agsl (with her state: runs, direction, hot temp pill + scratching).
+  statusbar.agsl keeps the bar's own bursts.
+- Text via a glyph atlas (extend the temp-pill digit sheet to full ASCII); filename passed as char codes.
+- Uniforms: progress, active count, finish/error times, cutout centre/radius (calibrated), status-bar
+  icon rects + free gap, time, beat clock, percent, filename.
+- Cost rule unchanged: full rate only while something moves, else idle loop / nothing.
+- phdp Canvas drawing stays as fallback when cutout.agsl is missing or fails to compile.
+Open: ring look (hologram/plasma/orbit offered), filename font (not answered yet — default = same pixel
+style as the temp glyphs). Neko climbs the ring (user wish).
+- 2026-11-09 built: `CutoutFx.java` (top-band overlay, 330 px, TYPE_SECURE_SYSTEM_OVERLAY, frames only while busy
+  + 12 fps idle), `shaders/live/cutout.agsl` (ring + glow + segmented finish + error flash, filename/percent from
+  `cutout_font.png` = tools/make_font_atlas.py Storopia ASCII with a metrics row, the pill, neko at 1.6x who runs
+  to the ring on a new download, hops on and walks around it with the progress, leaps off on finish).
+  statusbar.agsl draws neko/pill only while `iNekoElsewhere` = 0 (cutout.agsl not live). Verified live on the
+  phone with the real ShaderEditor ring at 36 %. User offered to draw a climbing sprite (2 frames + cling,
+  32x32, wall on her left, climbing up) -> free slots after frame 26.
+- 2026-11-09 correction: rotating her around the ring was a misunderstanding ("you rotated the poor kitty").
+  User wants: neko strolls freely on TWO LEVELS and uses the ring as a LADDER to the upper row; a very faint
+  teal ring always glows (her ladder + the terminal tap's aim point); a tad bigger (2.0x); on the bar row she
+  ARMY-CRAWLS with the user's two drawn frames (tools/art/neko_crawl_{a,b}_user_20261109.png -> sheet cells
+  35-36 / 37-38, 64x32; old sheet keep/statusbar_sprite-before-crawl-20261109.png). Climbing = frames 23/32/31
+  upright on the ring's left side. Floor = ring bottom, +-250 px. Events: notification -> startle + up,
+  download -> down to watch, finish -> hop, hot -> up to the pill. Her life is Java (NekoBrain.java; a shader
+  has no memory), cutout.agsl draws the rect it picks. Verified on the phone: startle -> climb -> bar.
+- 2026-11-09 APPROVED ("that looks awesome"): HOLOGRAM FLOOR — her floor raised to ring bottom +2 px, a thin
+  line while a download runs; the FULL notification title scrolls under it as a marquee (64 chars, width from
+  the atlas metrics), percent stands on it right of the ring; all in the status bar's palette (clock chip
+  #00FFA3 -> #00FFB2, #FC0060 faint for the background ring / fringe); real '·' and '…' in the atlas (codes
+  127/128, metrics moved to pixels 100-103). Old bar-row text removed. Copies: keep/cutout-approved-20261109.agsl,
+  keep/statusbar_sprite-crawl-approved-20261109.png, keep/cutout_font-approved-20261109.png.
+- 2026-11-09 v2 APPROVED ("oh now it fits"): the wide floor was in the way in apps -> ONE PATH: short floor stub left
+  of the ring (percent under it) -> ladder (ring's left side) -> top of the ring (her nap spot, feet follow the
+  curve) -> BRIDGE lowered 14 px from the ring top, starting where the ring's right side meets it, to the
+  temperature pill (title scrolls under it). Up top only crawl / sleep / yawn / claw; scratching the pill is a
+  regular pastime (3 s, then back to the ring top). After climbing up she first crawls onto the ring (was:
+  slept floating left of it). Copy: keep/cutout-approved-path-20261109.agsl.

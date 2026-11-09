@@ -1,0 +1,362 @@
+// cutout.agsl — the TOP BAND (scope.md 2026-11-09): the camera download ring, its percent + filename,
+// the temperature pill and NEKO, in one shader so they can interact. Drawn by CutoutFx in a full-width,
+// untouchable overlay from y 0 to BAND_H (330 px): the status bar (iBar, 67 px) + the camera area.
+// Delete this file = phdp's canvas ring + neko back in statusbar.agsl.
+//
+// Neko (2.0x) lives on two levels — the bar row (she army-crawls there, the user's frames) and a floor
+// under the bar at the ring's bottom — and climbs the ring's left side upright (23/32/31) between them.
+// Her life is in NekoBrain.java; this shader draws the rect it picks. A very faint teal ring always
+// glows around the camera (her ladder, the terminal tap's aim point).
+// Text: iFont = cutout_font.png (tools/make_font_atlas.py, Storopia = the clock's font). Row 0 = metrics.
+
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iIdle;
+uniform float2 iBar;
+uniform float iRectN;
+uniform float4 iRects[24];
+uniform float2 iGap;
+uniform float4 iRing;          // centre x, y, radius, stroke (px)
+uniform float4 iRingColor;     // rgba 0..1
+uniform float4 iBgColor;
+uniform float iProgress;       // eased 0..1, -1 = no download
+uniform float iPercent;        // raw 0..99, -1
+uniform float iCount;
+uniform float iDlTime;         // s since this download appeared (999 none)
+uniform float iFinishTime;     // s since the last finish (999)
+uniform float iErrorTime;
+uniform float iChangeTime;     // s since the progress last changed
+uniform float iName[64];
+uniform float iNameN;
+uniform float iNameW;         // its width in px (module, from the atlas metrics)
+uniform float4 iFloor;         // floor stub x0, x1, y (her feet), -
+uniform float4 iBridge;        // bridge x0 (ring top), x1 (pill), y (= top of the ring), -
+uniform float4 iCat;
+uniform float4 iCatRect;
+uniform float iCatTop;
+uniform float iNekoTime;
+uniform float iNekoDir;
+uniform float2 iNekoF;
+uniform float iTemp;
+uniform float iHot;
+uniform float iHotTime;
+uniform float iLevel;
+uniform float iBeatOn;
+uniform float iBeatPhase;
+uniform shader iSprite;
+uniform float2 iSpriteSize;
+uniform shader iGlyphs;
+uniform float2 iGlyphsSize;
+uniform shader iFont;
+uniform float2 iFontSize;
+
+const float PI = 3.14159265;
+const vec3 TEXT_STROKE = vec3(1.0, 0.0, 0.3);     // the user's red text outline (phdp: stroke + shadow red)
+
+float hash11(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+
+// ---- the temperature pill (moved from statusbar.agsl, same look) -------------------------
+// >>> glyphs
+// Rewritten by tools/make_temp_glyphs.py -- do not hand-edit between the markers.
+const float G_H = 32.0;          // sheet height
+const float G_INK0 = 6.0;      // first / last row with ink (centre the digits on these)
+const float G_INK1 = 26.0;
+float glyphX(float i) {
+    if (i < 0.5) return 0.0;
+    if (i < 1.5) return 18.0;
+    if (i < 2.5) return 29.0;
+    if (i < 3.5) return 47.0;
+    if (i < 4.5) return 65.0;
+    if (i < 5.5) return 83.0;
+    if (i < 6.5) return 101.0;
+    if (i < 7.5) return 119.0;
+    if (i < 8.5) return 137.0;
+    if (i < 9.5) return 155.0;
+    if (i < 10.5) return 173.0;
+    return 0.0;
+}
+float glyphW(float i) {
+    if (i < 0.5) return 16.0;
+    if (i < 1.5) return 9.0;
+    if (i < 2.5) return 16.0;
+    if (i < 3.5) return 16.0;
+    if (i < 4.5) return 16.0;
+    if (i < 5.5) return 16.0;
+    if (i < 6.5) return 16.0;
+    if (i < 7.5) return 16.0;
+    if (i < 8.5) return 16.0;
+    if (i < 9.5) return 16.0;
+    if (i < 10.5) return 10.0;
+    return 0.0;
+}
+// <<< glyphs
+const float PILL_H = 34.0;          // = the battery pill (y 17..50 on the 67 px bar; user 10-28: that size, shorter)
+const float PILL_PAD = 9.0;         // text <-> rounded end
+const float PILL_GAPR = 8.0;        // pill <-> the right end of the free gap (the net speed)
+const vec3 PILL_A = vec3(0.0, 1.0, 0.639);      // #00FFA3, left (Iconify clock chip gradient)
+const vec3 PILL_B = vec3(0.0, 1.0, 0.698);      // #00FFB2, right
+const vec3 PILL_HOT = vec3(0.988, 0.0, 0.376);  // #FC0060, the dock icons' magenta-red, >= 40 C
+
+float tempInt() { return clamp(floor(iTemp + 0.5), 0.0, 99.0); }
+float pillW() {
+    float t = tempInt();
+    float tw = (t >= 10.0 ? glyphW(floor(t / 10.0)) : 0.0) + glyphW(mod(t, 10.0)) + glyphW(10.0);
+    return tw + 2.0 * PILL_PAD;
+}
+float pillX0() { return iGap.y - PILL_GAPR - pillW(); }
+
+// premultiplied pill colour (rgb * a, a) at p; the digits are holes
+vec4 pill(vec2 p) {
+    if (iTemp < 0.0 || iGap.y - iGap.x < 160.0) return vec4(0.0);
+    float w = pillW(), x0 = pillX0(), r = 0.5 * PILL_H, cy = 0.5 * iBar.y;
+    vec2 c = vec2(x0 + 0.5 * w, cy);
+    vec2 d = abs(p - c) - vec2(0.5 * w - r, 0.0);
+    float sd = length(max(d, 0.0)) - r;
+    float cov = clamp(0.5 - sd, 0.0, 1.0);
+    if (cov <= 0.0) return vec4(0.0);
+    // the digits: tens (if any), ones, degree sign, centred on their ink rows
+    float t = tempInt();
+    float tx = x0 + PILL_PAD;
+    float gy = floor(p.y - (cy - 0.5 * (G_INK0 + G_INK1 + 1.0)));
+    float ink = 0.0;
+    for (int k = 0; k < 3; k++) {
+        float g = k == 0 ? (t >= 10.0 ? floor(t / 10.0) : -1.0) : (k == 1 ? mod(t, 10.0) : 10.0);
+        if (g < 0.0) continue;
+        float gw = glyphW(g);
+        float gx = floor(p.x - tx);
+        if (gx >= 0.0 && gx < gw && gy >= 0.0 && gy < G_H) {
+            ink = iGlyphs.eval(vec2(glyphX(g) + gx + 0.5, gy + 0.5)).a;
+        }
+        tx += gw;
+    }
+    vec3 col = iHot > 0.5 ? PILL_HOT : mix(PILL_A, PILL_B, clamp((p.x - x0) / w, 0.0, 1.0));
+    float a = cov * (1.0 - ink);
+    return vec4(col * a, a);
+}
+
+// ---- text from the font atlas ---------------------------------------------------------------
+float fmeta(float i) { return floor(iFont.eval(vec2(i + 0.5, 0.5)).r * 255.0 + 0.5); }
+float fadv(float code) { return fmeta(code - 32.0); }
+// coverage of glyph `code` at local pixel q (q.y measured from the cell top)
+float fglyph(float code, vec2 q, float cw, float ch) {
+    if (q.x < 0.0 || q.y < 0.0 || q.x >= cw || q.y >= ch) return 0.0;
+    return iFont.eval(vec2((code - 32.0) * cw + floor(q.x) + 0.5, 1.0 + floor(q.y) + 0.5)).a;
+}
+float nameWidth() { return iNameW; }
+// coverage of the filename starting at x0, ink centred on cy
+float nameAt(vec2 p, float x0, float cy) {
+    float cw = fmeta(103.0), ch = fmeta(100.0), i0 = fmeta(101.0), i1 = fmeta(102.0);
+    float top = cy - 0.5 * (i0 + i1 + 1.0);
+    if (p.y < top || p.y >= top + ch) return 0.0;
+    float x = x0;
+    for (int i = 0; i < 64; i++) {
+        if (float(i) >= iNameN || x > p.x) break;
+        float c = iName[i], a = fadv(c);
+        if (p.x < x + a) return fglyph(c, vec2(p.x - x, p.y - top), cw, ch);
+        x += a;
+    }
+    return 0.0;
+}
+// percent: up to 2 digits + '%'
+float pctCode(int i, float v) {
+    float tens = floor(v / 10.0), ones = mod(v, 10.0);
+    if (v >= 10.0) return i == 0 ? 48.0 + tens : (i == 1 ? 48.0 + ones : 37.0);
+    return i == 0 ? 48.0 + ones : 37.0;
+}
+float pctAt(vec2 p, float x0, float cy, float v) {
+    float cw = fmeta(103.0), ch = fmeta(100.0), i0 = fmeta(101.0), i1 = fmeta(102.0);
+    float top = cy - 0.5 * (i0 + i1 + 1.0);
+    if (p.y < top || p.y >= top + ch) return 0.0;
+    float n = v >= 10.0 ? 3.0 : 2.0, x = x0;
+    for (int i = 0; i < 3; i++) {
+        if (float(i) >= n) break;
+        float c = pctCode(i, v), a = fadv(c);
+        if (p.x >= x && p.x < x + a) return fglyph(c, vec2(p.x - x, p.y - top), cw, ch);
+        x += a;
+    }
+    return 0.0;
+}
+
+bool occupied(vec2 p) {
+    if (p.y > iBar.y) return false;
+    for (int i = 0; i < 24; i++) {
+        if (float(i) >= iRectN) break;
+        vec4 r = iRects[i];
+        if (p.x >= r.x - 4.0 && p.x <= r.x + r.z + 4.0 && p.y >= r.y - 2.0 && p.y <= r.y + r.w + 2.0) return true;
+    }
+    return false;
+}
+
+// ---- NEKO ------------------------------------------------------------------------------------
+const float S = 1.6;          // user 2026-11-09: "draw neko slightly bigger" (bar version: 1.25)
+const float FR = 32.0;
+const float RUN_V = 420.0;
+// >>> frame ids
+const float S_AWAKE = 4.0;
+const float S_SIT1 = 19.0;
+const float S_SIT2 = 20.0;
+const float S_SCRATCH1 = 13.0;
+const float S_SCRATCH2 = 14.0;
+const float S_SLEEP1 = 25.0;
+const float S_SLEEP2 = 26.0;
+const float S_YAWN1 = 0.0;
+const float S_YAWN2 = 1.0;
+const float S_YAWN_L = 2.0;
+const float S_YAWN_R = 3.0;
+const float S_RUN_R1 = 21.0;
+const float S_RUN_R2 = 22.0;
+const float S_RUN_L1 = 15.0;
+const float S_RUN_L2 = 16.0;
+const float S_WALL_R1 = 23.0;
+const float S_WALL_R2 = 24.0;
+const float S_WALL_L1 = 17.0;
+const float S_WALL_L2 = 18.0;
+const float S_HOP = 4.0;
+// <<< frame ids
+
+// climbing (user picked 2026-11-09 from the sheet: "1 2 3" = 23 grab, 32 pull, 31 over). These come from the
+// oneko sheet layout; outside the generated block on purpose.
+const float S_CLIMB1 = 23.0;
+const float S_CLIMB2 = 32.0;
+const float S_CLIMB3 = 31.0;
+
+vec4 spriteAt(vec2 local, float frame) {
+    if (local.x < 0.0 || local.x >= FR || local.y < 0.0 || local.y >= FR) return vec4(0.0);
+    float col = mod(frame, 8.0), row = floor(frame / 8.0);
+    return iSprite.eval(vec2(col * FR + floor(local.x) + 0.5, row * FR + floor(local.y) + 0.5));
+}
+
+// Neko's life is decided in Java (NekoBrain: two levels, crawling on the bar, the ring as her ladder);
+// here she is one sprite rect: iCat = feet x, feet y, scale, flip; iCatRect = atlas x, y, w, h.
+// On the bar row (iCatTop) she slips behind the icons.
+vec4 cat(vec2 p) {
+    vec2 sz = iCatRect.zw * iCat.z;
+    vec2 org = iCat.xy - vec2(0.5 * sz.x, sz.y);
+    vec2 local = (p - org) / iCat.z;
+    if (local.x < 0.0 || local.y < 0.0 || local.x >= iCatRect.z || local.y >= iCatRect.w) return vec4(0.0);
+    if (iCatTop > 0.5 && occupied(p)) return vec4(0.0);
+    if (iCat.w > 0.5) local.x = iCatRect.z - 1.0 - floor(local.x);
+    return iSprite.eval(iCatRect.xy + floor(local) + 0.5);
+}
+
+vec2 ringDir(float a) { return vec2(sin(a), -cos(a)); }   // 0 = top, clockwise
+
+// ---- the ring ---------------------------------------------------------------------------------
+vec4 ringLayer(vec2 p) {
+    if (iRing.z <= 0.0) return vec4(0.0);
+    bool on = iProgress >= 0.0;
+    bool fin = iFinishTime < 1.2, err = iErrorTime < 1.0;
+    vec2 d = p - iRing.xy;
+    float dist = length(d), sw = iRing.w, r = iRing.z;
+    vec3 rc = PILL_A;                                   // the bar's palette (user 2026-11-09), not Material You
+    vec4 o = vec4(0.0);
+    if (!on) {
+        // always there, very faint: neko's ladder + the aim point for the terminal tap (user 2026-11-09)
+        float off = abs(dist - r);
+        float a = (1.0 - smoothstep(0.0, 0.5 * sw + 1.0, off)) * 0.16 + (1.0 - smoothstep(0.0, 18.0, max(0.0, off - 0.5 * sw))) * 0.08;
+        o = vec4(PILL_A * a, a);
+        if (!fin && !err) return o;
+    }
+    float ang = atan(d.x, -d.y); if (ang < 0.0) ang += 2.0 * PI;
+    float t = ang / (2.0 * PI);
+    if (on) {
+        float band = clamp(0.5 * sw + 0.5 - abs(dist - r), 0.0, 1.0);
+        // background ring
+        float bg = band * 0.22;
+        o = vec4(PILL_HOT * bg, bg);
+        // progress arc with round caps + a flickering hologram head
+        float pr = clamp(iProgress, 0.0, 1.0);
+        float arc = t <= pr ? band : 0.0;
+        vec2 head = iRing.xy + ringDir(pr * 2.0 * PI) * r, tail = iRing.xy + ringDir(0.0) * r;
+        arc = max(arc, clamp(0.5 * sw + 0.5 - length(p - head), 0.0, 1.0));
+        arc = max(arc, pr > 0.0 ? clamp(0.5 * sw + 0.5 - length(p - tail), 0.0, 1.0) : 0.0);
+        float flick = 0.85 + 0.15 * hash11(floor(iTime * 24.0));
+        vec3 grad = mix(PILL_A, PILL_B, t);              // the clock chip's gradient along the arc
+        o = vec4(mix(o.rgb, grad * arc * flick, arc), max(o.a, arc));
+        // glow along the arc, brightest at the head
+        // glow hugs the ring (hard cut-off, no seam at 0 %), brighter towards the head
+        float off = max(0.0, abs(dist - r) - 0.5 * sw);
+        float near = 1.0 - smoothstep(0.0, 22.0, off);
+        float along = smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(pr, pr + 0.02, t));
+        float g = near * along * (0.12 + 0.25 * smoothstep(pr - 0.25, pr, t));
+        g += (1.0 - smoothstep(0.0, 34.0, length(p - head))) * 0.55 * flick;
+        o.rgb += rc * g * (1.0 - o.a);
+        o.a = max(o.a, g * 0.8);
+    }
+    if (fin) {                                         // 7 segments fly out and fade (phdp: segmented finish)
+        float u = iFinishTime / 1.2;
+        float rr = r + u * 60.0, seg = floor(t * 7.0), local = fract(t * 7.0);
+        float gapOk = step(0.12, local) * step(local, 0.88);
+        float bandF = clamp(0.5 * sw * (1.0 - u) + 0.5 - abs(dist - rr - hash11(seg) * 20.0 * u), 0.0, 1.0) * gapOk;
+        float fa = bandF * (1.0 - u);
+        vec3 fc = mix(vec3(1.0), rc, u);
+        o = vec4(o.rgb * (1.0 - fa) + fc * fa, max(o.a, fa));
+    }
+    if (err) {
+        float u = iErrorTime;
+        float band = clamp(0.5 * sw + 0.5 - abs(dist - r), 0.0, 1.0) * (1.0 - u) * step(0.5, fract(u * 6.0));
+        o = vec4(o.rgb * (1.0 - band) + vec3(1.0, 0.0, 0.3) * band, max(o.a, band));
+    }
+    return o;
+}
+
+// HOLOGRAM PATH (user 2026-11-09, v2 — the wide floor was in the way in apps): while a download runs, a short
+// floor stub left of the ring carries the PERCENT (under its line), and a BRIDGE from the top of the ring to the
+// temperature pill carries the full title scrolling under it. Neko walks this path (NekoBrain).
+const vec3 HOLO = vec3(0.0, 1.0, 0.639);        // = the clock chip green #00FFA3 (user: match the bar)
+
+float holoLine(vec2 p, float x0, float x1, float y) {
+    if (p.x < x0 || p.x > x1) return 0.0;
+    float dl = abs(p.y - y);
+    float edge = smoothstep(x0, x0 + 14.0, p.x) * (1.0 - smoothstep(x1 - 14.0, x1, p.x));
+    return ((1.0 - smoothstep(0.6, 1.6, dl)) * 0.9 + (1.0 - smoothstep(0.0, 9.0, dl)) * 0.18) * edge;
+}
+
+vec4 textLayer(vec2 p) {
+    if (iRing.z <= 0.0 || iProgress < 0.0 || iPercent < 0.0) return vec4(0.0);
+    float tick = floor(iTime * 24.0);
+    float flick = 0.82 + 0.18 * hash11(tick);
+    float scan = 0.75 + 0.25 * step(0.5, fract((p.y + iTime * 30.0) / 3.0));
+    float ink0 = fmeta(101.0), ink1 = fmeta(102.0), inkH = ink1 - ink0 + 1.0;
+    float a = 0.0, fr = 0.0;
+    // floor stub + the percent under it, centred
+    vec4 fl = iFloor;
+    if (p.y > fl.z - 12.0 && p.y < fl.z + 40.0 && p.x > fl.x - 4.0 && p.x < fl.y + 4.0) {
+        a = max(a, holoLine(p, fl.x, fl.y, fl.z));
+        float pw = (iPercent >= 10.0 ? 2.0 : 1.0) * fadv(48.0) + fadv(37.0);
+        float px = 0.5 * (fl.x + fl.y - pw), pcy = fl.z + 6.0 + 0.5 * inkH;
+        a = max(a, pctAt(p, px, pcy, iPercent) * 0.95);
+        fr = max(fr, pctAt(p + vec2(1.5, 0.0), px, pcy, iPercent));
+    }
+    // bridge + the scrolling title under it
+    vec4 br = iBridge;
+    if (p.y > br.z - 12.0 && p.y < br.z + 40.0 && p.x > br.x - 4.0 && p.x < br.y + 4.0) {
+        float edge = smoothstep(br.x, br.x + 30.0, p.x) * (1.0 - smoothstep(br.y - 30.0, br.y, p.x));
+        a = max(a, holoLine(p, br.x, br.y, br.z));
+        float cy = br.z + 6.0 + 0.5 * inkH;
+        float w = nameWidth(), period = w + 90.0;
+        float u = mod(p.x - br.x + iTime * 38.0, period);
+        if (u < w) {
+            float jit = (hash11(floor(p.y / 2.0) + tick) - 0.5) * 2.0 * step(0.93, hash11(tick + 3.0));
+            a = max(a, nameAt(vec2(br.x + u + jit, p.y), br.x, cy) * 0.85 * edge);
+        }
+        float u2 = mod(p.x + 1.5 - br.x + iTime * 38.0, period);
+        if (u2 < w) fr = max(fr, nameAt(vec2(br.x + u2, p.y), br.x, cy) * edge);
+    }
+    a *= scan * flick;
+    vec3 col = HOLO * a + PILL_HOT * fr * 0.25 * (1.0 - a);
+    return vec4(col, min(1.0, a + fr * 0.25 * (1.0 - a)));
+}
+
+half4 main(vec2 p) {
+    vec4 o = ringLayer(p);
+    vec4 tx = textLayer(p);
+    o = vec4(tx.rgb + o.rgb * (1.0 - tx.a), tx.a + o.a * (1.0 - tx.a));
+    if (p.y < iBar.y) {
+        vec4 pl = pill(p);
+        o = vec4(pl.rgb + o.rgb * (1.0 - pl.a), pl.a + o.a * (1.0 - pl.a));
+    }
+    vec4 c = cat(p);
+    o = vec4(c.rgb + o.rgb * (1.0 - c.a), c.a + o.a * (1.0 - c.a));
+    return half4(o);
+}

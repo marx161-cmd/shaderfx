@@ -39,6 +39,7 @@ uniform float iHot;
 uniform float iHotTime;
 uniform shader iGlyphs;
 uniform float2 iGlyphsSize;
+uniform float iNekoElsewhere;   // 1 = cutout.agsl draws neko + the pill (scope.md 2026-11-09); 0 = here, as before
 
 // ---- the temperature pill ---------------------------------------------------------------
 // >>> glyphs
@@ -266,6 +267,7 @@ vec4 cat(vec2 p) {
 // glitches with the rest of the UI (user 2026-10-28)
 half4 content(vec2 x) {
     half4 c = iContent.eval(x);
+    if (iNekoElsewhere > 0.5) return c;
     vec4 pl = pill(x);
     return half4(pl.rgb + c.rgb * (1.0 - pl.a), pl.a + c.a * (1.0 - pl.a));
 }
@@ -320,7 +322,7 @@ vec4 main(vec2 p) {
     col = min(col, vec3(a)) * keep * gate;
 
     // ---- the cat over everything (the pill is already in content()) -------------------
-    vec4 wm = cat(p);
+    vec4 wm = iNekoElsewhere > 0.5 ? vec4(0.0) : cat(p);
     col = col * (1.0 - wm.a) + wm.rgb;
     a = a * (1.0 - wm.a) + wm.a;
     return vec4(col, a);
