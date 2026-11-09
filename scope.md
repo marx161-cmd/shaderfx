@@ -654,3 +654,5 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 ### Out of scope v1
 - Island pill / PiP side, QS header, lockscreen variants, anything left of the ring, 30 Hz burst (open), screenshots
   showing the band while the lens runs (unless includeSystemOverlays works).
+
+- 2026-11-10 00:52 user: probe lens stays ON on the phone during the build ("doesnt matter keep it in").
