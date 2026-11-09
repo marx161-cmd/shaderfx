@@ -577,3 +577,80 @@ is needed for the island pill and the pip storage."
   box pick the FARTHEST of {teal 00FFA3, red FF0062, light teal 66FFE8, near-black}, luminance weighted 2x, backdrop
   texture kept as inverted brightness inside the pick). 1 Hz = snapshot feel (too slow), 30 Hz = +0.4 core, 10 Hz = free
   and approved. Lens = GO for the design; 30 Hz burst while media plays = still open.
+
+## 2026-11-10 00:50 — SPEC: TOP-BAND HUD v1 (strip + lens + Tix clock + battery + net + wild neko) — FOR USER REVIEW
+
+Decisions carried from the 2026-11-10 brainstorm entries above; nothing here is new unless marked PROPOSED.
+
+### Zone and layering
+- The band = the existing CutoutFx overlay (1280x330, y 0..330). Left of the ring stays EMPTY (island pill, PiP).
+- From the ring to the right edge: ONE hologram instrument. Stock clock/battery/traffic are OFF (user, settings).
+- Depth order (back -> front): lens slab -> rail + projector beams -> back-lane neko -> hologram objects -> front-lane neko.
+
+### The rail and the strip
+- Rail = the hologram floor line, extended from the ring's right edge to x = 1250, at y = floorY (ringY + ringR + 2,
+  today ~165). Everything on the right stands on it. Projector dots on the rail under each object.
+- Lens slab (PROPOSED geometry): the strip's body from y 0 to the rail, x from ring edge + 24 to 1250, drawn with the
+  LENS (below). The bar row (y 0..67) and the hologram row (67..rail) share one slab.
+
+### Lens (approved at the spike)
+- `iBehind` = capture of the band rect at 1/4 scale (320x82) via IWindowManager.captureDisplay + skip-screenshot on our
+  overlay (SpikeBehind -> hardened `BehindCapture`): background HandlerThread, 10 Hz default. 30 Hz while a media
+  session is playing (BeatSource session active) = OPEN, user decides after seeing video at 10 Hz.
+- Palette-complement: per 12 px box, farthest of {00FFA3, FF0062, 66FFE8, near-black} with luminance weighted 2x;
+  backdrop texture kept as inverted brightness (0.55 + 0.45*(1-y)). Slab alpha PROPOSED 0.85 so the real backdrop
+  bleeds through faintly.
+- Failure = no capture for > 2 s -> slab falls back to the plain dark fill (today's pill fill). Logged once.
+- KNOWN: band invisible in screenshots/recordings while the lens runs. Mitigation to try during the build:
+  ScreenCapture.capture(...).setIncludeSystemOverlays(false) instead of skip-screenshot; if it excludes us, prefer it.
+
+### Objects on the rail, left -> right (PROPOSED order; widths at bar scale)
+1. TIX CLOCK (~190 px): groups [3][9][6][9] as 3-high pip columns (3x1, 3x3, 3x2, 3x3), 24 h. Lit pips = digit.
+   Hours teal, minutes red, unlit = ghost. Minute tick = light/unlight one pip IN PLACE. Positions change ONLY when
+   neko bats a pip (no timer). A batted pip rolls along the rail (eased, 1 s), the group reads one less until the next
+   bat of that group "re-collects" (PROPOSED: re-collect also on the hour, so a group never stays wrong > 60 min).
+2. NET SPEED (~70 px): two thin pip columns (down, up), height = log10(kB/s) mapped to 0..8 pips, from
+   NetworkSpeedMonitor (1 s samples already in the port). Red flare on a spike (> 10x the 10 s average).
+3. BATTERY (~95 px wide at 34 px tall): the user's SDF icon (body / cavity / emblem fields from the PNG alpha),
+   rule = filled part solid with emblem + Storopia percentage CUT OUT, drains with charge, drained part = LINES;
+   < 20 % red; eroded 2 px at bar scale; HERO 2x (68 px) for 3 s on: charger plug/unplug, tap on it, neko nap.
+4. TEMP PILL: unchanged look, moves onto the rail as the 4th object (hot/scratch behaviour kept).
+Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available -> fits, no overflow handling in v1.
+
+### Neko (WILD)
+- Two lanes on the floor row: BACK (behind objects, tinted through them) and FRONT. Lane swap at object gaps.
+  Upper row + ring ladder unchanged. Her sprite stays pixel art, never rotated.
+- Acts added to NekoBrain: BAT (swipe at an object: pip -> rolls; slab/battery -> tips 70 deg about its base, lies
+  glitching 4 s, re-projects), TAP (passing paw: 300 ms scanline jitter + chroma split), NAP (on the battery when
+  charging or hot; battery sags 3 px), HISS (net spike: arch + 1 step back). Existing CLAW stays for the temp pill.
+- Cadence WILD: a mischief act every 20-60 s at random, plus event-tied ones (hour -> bat the clock, charge complete
+  -> bat the battery, net spike -> hiss). A tap on the band = SCOLD: everything snaps upright, pips re-collect,
+  she sulks (sits, no mischief) for 60 s. Nothing reads wrong for > 60 s except by the user's own tap timing.
+
+### Data sources (all already in the process)
+- Time: System clock, minute receiver. Battery: BatteryManager (level, charging, temp) — StatusBarFx has it.
+- Net: NetworkSpeedMonitor. Media playing: BeatSource session/go. Downloads: CutoutHook (ring unchanged).
+
+### Cost rule
+- Frames: full rate only while an object or neko moves or a hero is up; otherwise the lens tick (10 Hz) drives
+  redraws; nothing else. Lens off (flag or failure) -> back to today's idle 12 fps / none.
+
+### Code shape
+- Java: `BehindCapture` (from SpikeBehind, + fallback, + rate switch), `HudState` (clock pips, net, battery, temp,
+  object rects + tip/fall state), NekoBrain extensions (lanes, BAT/TAP/NAP/HISS, scold), CutoutFx glue (uniforms).
+- Shader: cutout.agsl gains sections: lens, rail, tix, net, battery (SDF), objects' tip/fall transform.
+  Uniforms PROPOSED: iBehind/iBehindOn/iBehindSize, iRail (x0, x1, y, alpha), iTix[27] pip states, iNet (down, up,
+  flare), iBatt (pct, charging, hot, hero), iObj[4] (x, w, tip angle, glitch), iShapes + iShapesMeta (SDF atlas).
+- Tool: `tools/make_sdf_atlas.py` (PNG/SVG masks -> EDT -> atlas PNG + metrics row). shaderfx tool: add `cutout`
+  surface (push/keep/restore) — today it does not know it.
+- Settings: stock cluster off by user (done). Nothing of Iconify's touched.
+
+### Testing
+- `shaderfx push cutout` + screenshots WITH the lens flag off (screenshots can't see the band with it on); lens on =
+  user's eyes + `spike: behind` style stats log (avg/max ms, fails) kept as `behind:` log lines.
+- Battery: `dumpsys battery set level N / set ac 1 / reset`. Net: a download. Clock: `date` is not settable -> test
+  Tix with a debug uniform override file `hud_debug.txt` (PROPOSED). Neko acts: debug trigger file as today.
+
+### Out of scope v1
+- Island pill / PiP side, QS header, lockscreen variants, anything left of the ring, 30 Hz burst (open), screenshots
+  showing the band while the lens runs (unless includeSystemOverlays works).
