@@ -496,3 +496,13 @@ grey for working; flashing green for sending back". No countdown.
   not taking over up there"): own DICT_RED #FF080F instead of PILL_HOT, no pink fringes/centre, ring 0.6x the
   stroke (was 1.3x), flame tongues 8 + 1.5 px (was 26 + 6), smaller glitch jumps. v1 copy in the session
   scratchpad only. Live, awaiting the user's look.
+
+## 2026-11-09 23:00 — ring 30 px below the camera (user: "ring around the camera is too low", "Neko is shifted too low too")
+
+- Cause: `/data/local/tmp/shaderfx/cutout_prefs.xml` (copied from phdp_settings.xml) carried phdp's calibration
+  `ring_offsets_by_rotation = 0.0,30.0|…`. The port's path bounds are already the real hole: device cutoutSpec
+  `m 689,102 a 49,49 …` = circle centre (640, 102) r 49 (status bar inset 204 = 2 x 102). +30 px put the ring at
+  y 132 (measured 131.5, r 61 = 49 x 1.25). Neko's floor row = ringY + ringR + 2, so she dropped 30 px with it.
+- Fix: offset set to `0.0,0.0` live (FilePrefs polled); measured ring centre (639.5, 101.5) r 61.4. Scale 1.25 kept.
+  Backup: cutout_prefs.xml.bak-20261109 on the phone. Undo = copy it back.
+- Note: phdp's own settings (eu.hxreborn.phdp) untouched; our copy is independent.
