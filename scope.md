@@ -523,3 +523,19 @@ grey for working; flashing green for sending back". No countdown.
   Iconify-driven SystemUI restart happened in the same minute; WM showed the 67 px bar 5 s after the enable, but the
   visible bar needs SystemUI to relayout. Recipe = BOTH: enable noCutout, then restart SystemUI (Iconify's button or
   `su -c 'killall com.android.systemui'`). Why the overlay dropped at boot: still unknown.
+
+## 2026-11-10 00:10 — BRAINSTORM: unify the right half of the bar (net · clock · battery · temp) with the ring
+
+User: "take the network measuring thing, the clock and the battery and unify this whole thing so it looks coherent";
+zone = "from directly left of the cutout with the cutout ring, then on top and all the way to the right. The left side
+is needed for the island pill and the pip storage."
+- Options offered: A pill row (temp-pill language x4), B HUD strip grown out of the ring (ring = hub, strip = extended
+  hologram floor, segments net | clock | battery | temp, neko on the roof, ring = ladder), C quiet text. Recommended B.
+  USER CHOICE PENDING.
+- Background: neither surface sees what is behind it (statusbar.agsl iContent = bar's own pixels; cutout.agsl = own
+  transparent window). User wants the band to SEE the pixels under it ("funny stuff like negatives") — and not only the
+  orrery wallpaper: apps, videos docked under the bar, Termux drop-down, PiP. => route: SystemUI-side SurfaceControl
+  layer capture of the top 330 px, downscaled, into a HardwareBuffer -> BitmapShader -> `uniform shader iBehind`,
+  excluding our own overlay layer. Wallpaper-side export (ShaderEditor) rejected: home-only.
+- NEXT = SPIKE (throwaway flag in CutoutFx): can we capture the strip into a GPU buffer, excluding our overlay, at
+  >= 15-30 Hz, and what does a sample cost? Measure over orrery, a docked video, Termux. Then design B with iBehind.
