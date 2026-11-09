@@ -543,3 +543,6 @@ is needed for the island pill and the pip storage."
   our hook ("I can answer that with yes" / "All off"); bar verified empty right of the ring except our temp pill (now at
   the far right by the gap rule). The band owns ring -> right edge. Lineage keys unchanged (status_bar_clock=0,
   battery_style=3), so the chips came from elsewhere (Iconify?) — user to say where they were switched off.
+- 2026-11-10 00:25 user: "We have a cute little cat. We can make it walk behind holograms, hit at them, make them fall
+  over, whatever." => readouts become hologram OBJECTS on the floor line (projected), two lanes (behind / in front),
+  neko can bat them (glitch), tip them (fall + re-project), nap on the warm battery. Proposal pending (see reply).
