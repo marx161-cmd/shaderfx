@@ -519,3 +519,7 @@ grey for working; flashing green for sending back". No countdown.
 - Fix: `cmd overlay enable-exclusive --category com.android.internal.display.cutout.emulation.noCutout` (live, no
   reboot) -> statusBars frame [0,0][1280,67], ring back on the hole, user: "fixed it".
 - Check first if the top band ever shifts again: `adb shell cmd overlay list | grep noCutout` must show [x].
+- 2026-11-09 23:58 addendum (user: "I restarted Iconify, that's how I fixed it"): the overlay enable and the user's
+  Iconify-driven SystemUI restart happened in the same minute; WM showed the 67 px bar 5 s after the enable, but the
+  visible bar needs SystemUI to relayout. Recipe = BOTH: enable noCutout, then restart SystemUI (Iconify's button or
+  `su -c 'killall com.android.systemui'`). Why the overlay dropped at boot: still unknown.
