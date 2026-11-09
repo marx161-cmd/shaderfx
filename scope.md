@@ -573,3 +573,7 @@ is needed for the island pill and the pip storage."
 - CONSEQUENCE: skip-screenshot hides the band from ALL screenshots/recordings (incl. adb screencap) while the lens runs.
   Open: whether ScreenCapture.capture(...).setIncludeSystemOverlays(false) (new flagged API) could exclude us without
   the skip flag. User's visual verdict pending.
+- 2026-11-10 00:42 SPIKE VERDICT: user "perfect" on the PALETTE-COMPLEMENT lens at 10 Hz (not a pure negative: per 12 px
+  box pick the FARTHEST of {teal 00FFA3, red FF0062, light teal 66FFE8, near-black}, luminance weighted 2x, backdrop
+  texture kept as inverted brightness inside the pick). 1 Hz = snapshot feel (too slow), 30 Hz = +0.4 core, 10 Hz = free
+  and approved. Lens = GO for the design; 30 Hz burst while media plays = still open.
