@@ -666,3 +666,13 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 - TAP on the band = NEKO RUNS TO WHERE YOU TAPPED (replaces the scold). PROPOSED: if the tap lands on a knocked-over
   object she sets it upright on arrival (that is how you repair things); tapping empty rail = she just comes over.
   Self-repair of pips on the hour stays.
+
+## 2026-11-10 01:05 — SPEC v1 change: NO PILLS, projected symbol+number readouts
+- User: "drop the pills ... label stuff arbitrarily ... project well readable, slightly 3D-looking numbers and symbols
+  like ☭32 ⛧5.2 ⛧0.1 (battery, then download and upload; upload = flipped pentagram)".
+- Readouts = hologram GLYPH STRINGS standing on the rail, no backgrounds: `☭32` battery %, `⛧5.2` download MB/s,
+  flipped-⛧ `0.1` upload MB/s. Flipped pentagram = the ⛧ glyph mirrored vertically in the shader (no drawing needed).
+- Look: SDF glyphs (Storopia digits + a symbol font for ☭ ⛧), slight 3D = extrusion (depth copies, darker) + a lean,
+  hologram beam from the rail, lens-complement colours. Readable first.
+- Open (asked 01:05): temp readout symbol or drop it; fate of the drawn battery icon (hero/nap spot vs dropped);
+  Tix clock unchanged = assumed yes.
