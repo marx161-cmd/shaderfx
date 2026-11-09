@@ -506,3 +506,16 @@ grey for working; flashing green for sending back". No countdown.
 - Fix: offset set to `0.0,0.0` live (FilePrefs polled); measured ring centre (639.5, 101.5) r 61.4. Scale 1.25 kept.
   Backup: cutout_prefs.xml.bak-20261109 on the phone. Undo = copy it back.
 - Note: phdp's own settings (eu.hxreborn.phdp) untouched; our copy is independent.
+
+## 2026-11-09 23:50 — CORRECTION of the 23:00 entry: the real cause was the display-cutout overlay, not the offset
+
+- The 23:00 "fix" (zeroing ring_offsets) was wrong and is reverted (cutout_prefs.xml = backup again, offset 0,30 / scale 1.25).
+- Real cause: the phone runs with the AOSP cutout-emulation overlay `com.android.internal.display.cutout.emulation.noCutout`
+  ENABLED (status bar 67 px, apps draw under the camera; the whole top band was designed for this). At the 21:56 reboot
+  the overlay came up DISABLED (DisplayDeviceInfo still carried the noCutout spec/FLAG_MASK_DISPLAY_CUTOUT, so it was on
+  at early boot and got switched off during boot — by what is unknown). Real cutout -> status bar 204 px, apps pushed
+  down ~137 px, port got the real cutoutPath instead of its mock circle (640,72 r36) -> the +30/x1.25 calibration (tuned
+  to the mock) landed 30 px low, neko rows and the pill gap followed. User's 07:58 screenshot confirms the old state.
+- Fix: `cmd overlay enable-exclusive --category com.android.internal.display.cutout.emulation.noCutout` (live, no
+  reboot) -> statusBars frame [0,0][1280,67], ring back on the hole, user: "fixed it".
+- Check first if the top band ever shifts again: `adb shell cmd overlay list | grep noCutout` must show [x].
