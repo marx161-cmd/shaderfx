@@ -549,3 +549,7 @@ is needed for the island pill and the pip storage."
 - 2026-11-10 00:35 DECIDED: clock = TIX clock (user: "i like the tix one"). Neko = WILD (frequent mischief, slabs stay
   knocked over), tap on the band = scolding -> everything snaps upright. Berlin clock / polar ring rejected.
   Open: pip shuffle cadence (4 s vs beat-locked), colours, 24 h.
+- 2026-11-10 00:45: battery icon = USER-DRAWN vector (SVG, silhouette; body + cavity paths for the fill level; optional
+  charging/low/hot variants -> SDF morph). Baked by a new tools/make_sdf_atlas.py (ImageMagick raster -> scipy EDT ->
+  one PNG + metrics row, bound as `uniform shader iShapes`). Only the battery needs it; pips/slabs/dots stay analytic,
+  neko stays pixel art. User drops files in ~/drop/battery*.svg.
