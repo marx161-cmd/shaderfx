@@ -10,9 +10,9 @@ import java.util.Random;
  */
 public final class HudState {
     public static final int OBJECTS = 5, TEMP = 0, DOWN = 1, UP = 2, BATTERY = 3, CLOCK = 4;
-    public static final float GAP = 28f, GAP_MIN = 12f, EDGE_PAD = 24f;
-    public static final float GLYPH_H = 34f, ATLAS_CELL = 64f;
-    public static final float BATT_W = 95f, TIX_W = 190f;
+    public static final float GAP = 28f, GAP_MIN = 12f, EDGE_PAD = 12f;   // 2026-11-10 pad 24 -> 12: room for bigger glyphs
+    public static final float GLYPH_H = 60f, ATLAS_CELL = 64f;   // 2026-11-10 user: 34 too small, clock right; the fit rule shrinks this to what the rail can hold
+    public static final float BATT_W = 95f, TIX_W = 156f;      // Tix: 9 pip columns * 14 + 3 gaps * 10 (was 190)
     public static final float TIP_DEG = 70f;
     public static final long TIP_MS = 400L, FALL_MS = 4000L, REPROJECT_MS = 600L, HERO_RISE_MS = 150L, HERO_MS = 3000L;
 
@@ -20,6 +20,7 @@ public final class HudState {
     private final Random rnd = new Random();
     private int[] adv = new int[19];
     private float ringRight, railY, rightEdge = 1250f, gap = GAP;
+    private float glyphH = GLYPH_H;              // shrinks below GLYPH_H only when wide values would not fit at GAP_MIN
     private final float[] objX = new float[OBJECTS], objW = new float[OBJECTS];
     private int[] tempCodes = new int[0], downCodes = new int[0], upCodes = new int[0], battCodes = new int[0];
     private float battLevel, battCharging, battHot;
@@ -65,19 +66,25 @@ public final class HudState {
         tix.setTime(h, m);
     }
 
-    private float textW(int sym, int[] codes) {
-        float s = GLYPH_H / ATLAS_CELL, w = adv[sym] * s;
+    private float textW(int sym, int[] codes, float h) {
+        float s = h / ATLAS_CELL, w = adv[sym] * s;
         for (int c : codes) w += adv[c] * s;
         return w;
     }
 
     private void layout() {
-        objW[TEMP] = textW(Readouts.SYM_TEMP, tempCodes);
-        objW[DOWN] = textW(Readouts.SYM_DOWN, downCodes);
-        objW[UP] = textW(Readouts.SYM_UP_FLIPPED, upCodes);
+        float start = ringRight + EDGE_PAD;
+        // fit rule: the three readouts scale down together (never below 30 px) when they would push the clock past the edge
+        float textAt1 = textW(Readouts.SYM_TEMP, tempCodes, GLYPH_H) + textW(Readouts.SYM_DOWN, downCodes, GLYPH_H)
+                + textW(Readouts.SYM_UP_FLIPPED, upCodes, GLYPH_H);
+        float roomForText = rightEdge - start - BATT_W - TIX_W - GAP_MIN * (OBJECTS - 1);
+        glyphH = textAt1 > roomForText && textAt1 > 0f ? Math.max(30f, GLYPH_H * roomForText / textAt1) : GLYPH_H;
+        objW[TEMP] = textW(Readouts.SYM_TEMP, tempCodes, glyphH);
+        objW[DOWN] = textW(Readouts.SYM_DOWN, downCodes, glyphH);
+        objW[UP] = textW(Readouts.SYM_UP_FLIPPED, upCodes, glyphH);
         objW[BATTERY] = BATT_W;
         objW[CLOCK] = TIX_W;
-        float start = ringRight + EDGE_PAD, sum = 0f;
+        float sum = 0f;
         for (float w : objW) sum += w;
         float room = rightEdge - start - sum;
         gap = Math.max(GAP_MIN, Math.min(GAP, room / (OBJECTS - 1)));
@@ -197,6 +204,7 @@ public final class HudState {
     public float[] objW() { return objW.clone(); }
     public float gap() { return gap; }
     public float railY() { return railY; }
+    public float glyphH() { return glyphH; }
     public int[] tempCodes() { return tempCodes.clone(); }
     public int[] downCodes() { return downCodes.clone(); }
     public int[] upCodes() { return upCodes.clone(); }

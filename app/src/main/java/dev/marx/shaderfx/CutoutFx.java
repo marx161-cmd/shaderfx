@@ -30,7 +30,7 @@ import android.view.WindowManager;
 public final class CutoutFx implements Choreographer.FrameCallback {
     static final ShaderFile FILE = new ShaderFile("cutout.agsl", "cutout.txt");
     public static final int BAND_H = 330;
-    static final float RIGHT_EDGE = 1250f;             // HUD rail end (scope.md 2026-11-10)
+    static final float RIGHT_EDGE = 1268f;             // HUD rail end, 12 px off the screen edge (was 1250; 2026-11-10 room for bigger glyphs)
     private static final int IDLE_FPS = 12;
     private static final int MAX_CHARS = 64;      // full filename, it scrolls (user 2026-11-09)
     private static CutoutFx instance;
@@ -451,6 +451,7 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         }
         FILE.set("iRail", ox[0] - 10f, RIGHT_EDGE, cat.floorY(), 0.85f);
         FILE.setArray("iObjX", ox);
+        FILE.set("iGlyphH", hud.glyphH());
         FILE.setArray("iObjW", ow);
         FILE.setArray("iObjTip", hud.objTip(now));
         FILE.setArray("iObjGlitch", hud.objGlitch(now));

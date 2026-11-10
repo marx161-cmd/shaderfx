@@ -23,7 +23,7 @@ public class HudStateTest {
         h.time(23, 45, 0L);
         float[] x = h.objX(), w = h.objW();
         assertEquals(5, x.length);
-        assertEquals(701f + 24f, x[0], 0.01f);                       // temp first, 24 px off the ring
+        assertEquals(701f + HudState.EDGE_PAD, x[0], 0.01f);          // temp first, EDGE_PAD off the ring
         for (int i = 0; i + 1 < 5; i++) {
             assertTrue("object " + i + " overlaps " + (i + 1), x[i] + w[i] + HudState.GAP <= x[i + 1] + 0.01f);
         }

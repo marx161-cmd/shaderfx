@@ -2,7 +2,7 @@
 """SDF atlas for cutout.agsl (scope.md 2026-11-10 "SPEC: TOP-BAND HUD v1").
 
 One row of CELL x CELL cells at y >= 1, metrics row at y = 0:
-  pixel x=i      red = advance of cell i in px (inked width at cell scale)
+  pixel x=i      red = advance of cell i in px (inked width + 2*BEARING at cell scale), green = ink centre y (cell px)
   pixel x=100..103 red = [CELL, cells_total, battery_cells_start, sdf_range_px]
 Cells: 0-9 digits, 10 '.', 11 ☭, 12 ⛧, 13 %, 14 °, 15 '-'  (glyphs: Storopia, symbol-font fallback),
        16 battery body, 17 battery cavity, 18 battery emblem  (from the battery PNG's alpha / cyan / red).
@@ -42,14 +42,26 @@ def has_glyph(font, ch):
     return m is not None and m != n
 
 
+BEARING, BASELINE, DIGIT_H = 0.06, 0.875, 0.70   # of the cell: ink starts at BEARING, sits on BASELINE, "0" is DIGIT_H tall
+
+
 def glyph_mask(ch, storopia, symbols):
+    """2026-11-10: ink LEFT-aligned at BEARING and standing on BASELINE (was centred in the cell, which put every
+    glyph 10-14 px right of where HudState's advance layout expected it). Advance = ink width + 2 * BEARING."""
     font = storopia if has_glyph(storopia, ch) else symbols
     im = Image.new("L", (RASTER, RASTER), 0)
     d = ImageDraw.Draw(im)
-    bb = font.getbbox(ch)
-    w, h = bb[2] - bb[0], bb[3] - bb[1]
-    d.text(((RASTER - w) / 2 - bb[0], (RASTER - h) / 2 - bb[1]), ch, font=font, fill=255)
+    bb = font.getbbox(ch, anchor="ls")                 # relative to the left-baseline anchor
+    d.text((BEARING * RASTER - bb[0], BASELINE * RASTER), ch, font=font, fill=255, anchor="ls")
     return np.array(im) > 128
+
+
+def font_scaled(path_or_font_paths, is_symbol):
+    """size the font so the Storopia '0' is DIGIT_H of the cell tall; symbols use the same size"""
+    probe = ImageFont.truetype(str(ROOT / "tools/fonts/Storopia.ttf"), 100)
+    bb = probe.getbbox("0", anchor="ls")
+    size = int(100 * DIGIT_H * RASTER / (bb[3] - bb[1]))
+    return find_font(path_or_font_paths, size) if is_symbol else ImageFont.truetype(str(ROOT / "tools/fonts/Storopia.ttf"), size)
 
 
 def battery_masks(path):
@@ -97,8 +109,8 @@ def main():
     ap.add_argument("--range", type=int, default=8)
     a = ap.parse_args()
     cell, rng = a.cell, a.range
-    storopia = ImageFont.truetype(str(ROOT / "tools/fonts/Storopia.ttf"), int(RASTER * 0.7))
-    symbols = find_font(SYMBOL_FONTS, int(RASTER * 0.7))
+    storopia = font_scaled(None, False)
+    symbols = font_scaled(SYMBOL_FONTS, True)
     masks = [glyph_mask(ch, storopia, symbols) for ch in GLYPHS] + battery_masks(a.battery)
     img = np.zeros((cell + 1, CELLS * cell, 4), np.uint8)
     img[:, :, 3] = 255
@@ -107,8 +119,10 @@ def main():
         img[1:, i * cell:(i + 1) * cell, 0] = r
         img[1:, i * cell:(i + 1) * cell, 1] = g
         cols = np.nonzero((d < 0).any(axis=0))[0]
-        adv = int(cols.max() - cols.min() + 1 + 0.12 * cell) if len(cols) else cell // 2
+        rows = np.nonzero((d < 0).any(axis=1))[0]
+        adv = int(cols.max() - cols.min() + 1 + 2 * BEARING * cell) if len(cols) else cell // 2
         img[0, i, 0] = min(255, adv)
+        img[0, i, 1] = int(round((rows.min() + rows.max() + 1) / 2)) if len(rows) else cell // 2   # G = ink centre y (flipV pivot)
     for j, v in enumerate([cell, CELLS, BATT_START, rng]):
         img[0, 100 + j, 0] = v
     Image.fromarray(img, "RGBA").save(a.out)
