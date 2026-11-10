@@ -715,3 +715,13 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   BLACK app background: the "most opposite" palette colour of black is bright green at full strength -> solid bar.
   Fix in cutout.agsl: `lensPresence()` fades the slab to 0 over near-black (luma + 0.5*saturation < 0.04..0.22);
   the lens only shows where there is content under it. User: "yes its gone".
+- 2026-11-10 12:12-12:21 SYSTEMUI CRASH LOOP (3 crashes, dropbox system_app_crash): `ArrayIndexOutOfBoundsException
+  length=5 index=-1` at HudState.tip <- CutoutFx$2.bat <- NekoBrain.step, on SystemUI's main thread (onDraw). ROOT
+  CAUSE: goBat(obj) set `target = obj` and WALKED there; on the way laneSwaps() rolled a passing TAP (30 % per object
+  edge) which took over `target`, and the TAP's finish reset it to -1 before the walk resumed; on arrival the BAT
+  fired `listener.bat(-1)`. Latent since 69a04cb (neko lanes); the 09:50 rail move put four object edges on the
+  walk to the clock, so it finally hit. FIX (this commit): the BAT arrival lambda re-sets `target = obj`; BAT guards
+  `target >= 0` like TAP; HudState.tip/tap/fix ignore out-of-range objects (never throw inside SystemUI). TEST:
+  NekoBrainTest reproduces it with the CutoutFx wiring (NekoBrain.clock / NekoBrain.rnd are injectable statics now,
+  production = SystemClock / java.util.Random) and failed with the production exception before the fix; HudStateTest
+  covers the guard. Installed 12:27, hooks loaded pid 29574.

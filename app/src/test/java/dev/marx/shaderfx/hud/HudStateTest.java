@@ -112,4 +112,13 @@ public class HudStateTest {
         h.tip(1, 1000L);
         assertEquals(1f, h.tipped(1500L)[1], 0.01f);
     }
+
+    @Test
+    public void tip_tap_fix_outOfRange_ignored() {
+        h.tip(-1, 0L);                                   // the 2026-11-10 SystemUI crash: must not throw
+        h.tap(-1, 0L);
+        h.fix(-1, 0L);
+        h.tip(HudState.OBJECTS, 0L);
+        for (float v : h.tipped(500L)) assertEquals(0f, v, 0.01f);
+    }
 }

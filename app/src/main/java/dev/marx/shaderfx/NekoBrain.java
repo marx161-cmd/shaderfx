@@ -70,7 +70,10 @@ final class NekoBrain {
     private float barH = 67f, gap0 = 0f, gap1 = 0f, ringX, ringY, ringR, pillX = -1f;
     private boolean hot;
 
-    private static long now() { return SystemClock.elapsedRealtime(); }
+    // injectable for the JVM test (NekoBrainTest): the production clock is SystemClock, the dice java.util.Random
+    static java.util.function.LongSupplier clock = SystemClock::elapsedRealtime;
+    static java.util.Random rnd = new java.util.Random();
+    private static long now() { return clock.getAsLong(); }
 
     void geometry(float barH, float gap0, float gap1, RectF ring, float stroke, float pillX, boolean hot) {
         this.barH = barH;
@@ -224,7 +227,7 @@ final class NekoBrain {
         float lo, hi;
         if (level == Level.TOP) { lo = ladderX(); hi = Math.max(lo + 1f, bridgeX1() - 0.5f * 2f * CELL * SCALE); }
         else { lo = floorX0() + 0.5f * CELL * SCALE; hi = floorX1(); }
-        moveTo(lo + (float) Math.random() * (hi - lo), this::idle);
+        moveTo(lo + (float) rnd.nextDouble() * (hi - lo), this::idle);
     }
 
     private void moveTo(float target, Runnable then) {
@@ -247,7 +250,8 @@ final class NekoBrain {
         if (level != Level.FLOOR) { after = () -> goBat(obj); goLevel(Level.FLOOR); return; }
         target = obj;
         float side = x < objX[obj] ? objX[obj] - 0.5f * CELL * SCALE + 6f : objX[obj] + objW[obj] + 0.5f * CELL * SCALE - 6f;
-        moveTo(side, () -> { act = Act.BAT; actAt = now(); flip = x > objX[obj]; after = this::idle; });
+        // target is re-set on arrival: a passing TAP (laneSwaps) on the way over clobbers it and leaves -1 (SystemUI crash loop 2026-11-10)
+        moveTo(side, () -> { target = obj; act = Act.BAT; actAt = now(); flip = x > objX[obj]; after = this::idle; });
     }
 
     private void goNap() {
@@ -260,8 +264,8 @@ final class NekoBrain {
         act = Act.IDLE;
         idleAt = now();
         after = null;
-        nextChoice = idleAt + 8_000 + (long) (Math.random() * 22_000);
-        if (nextMischief == 0L) nextMischief = idleAt + MISCHIEF_MIN_MS + (long) (Math.random() * (MISCHIEF_MAX_MS - MISCHIEF_MIN_MS));
+        nextChoice = idleAt + 8_000 + (long) (rnd.nextDouble() * 22_000);
+        if (nextMischief == 0L) nextMischief = idleAt + MISCHIEF_MIN_MS + (long) (rnd.nextDouble() * (MISCHIEF_MAX_MS - MISCHIEF_MIN_MS));
     }
 
     // ---- per frame ----
@@ -285,7 +289,7 @@ final class NekoBrain {
             }
             case BAT:
                 if (n - actAt > 350) {
-                    if (listener != null) { if (target == OBJ_CLOCK) listener.batPip(); else listener.bat(target); }
+                    if (listener != null && target >= 0) { if (target == OBJ_CLOCK) listener.batPip(); else listener.bat(target); }
                     target = -1;
                     finish();
                 }
@@ -315,12 +319,12 @@ final class NekoBrain {
                 break;
             case IDLE:
                 if (haveObjects && nextMischief > 0L && n >= nextMischief && !hot && !charging && act == Act.IDLE) {
-                    nextMischief = n + MISCHIEF_MIN_MS + (long) (Math.random() * (MISCHIEF_MAX_MS - MISCHIEF_MIN_MS));
-                    goBat((int) (Math.random() * OBJECTS));
+                    nextMischief = n + MISCHIEF_MIN_MS + (long) (rnd.nextDouble() * (MISCHIEF_MAX_MS - MISCHIEF_MIN_MS));
+                    goBat((int) (rnd.nextDouble() * OBJECTS));
                     break;
                 }
                 if (n >= nextChoice && !hot) {
-                    double r = Math.random();
+                    double r = rnd.nextDouble();
                     if (dlWatch && level == Level.FLOOR) { idle(); break; }       // keeps watching
                     if (level == Level.TOP && r < 0.5) {
                         if (Math.abs(x - ringX) > 4f) moveTo(ringX, this::idle);       // nap on top of the ring
@@ -341,7 +345,7 @@ final class NekoBrain {
             float edge = objX[i] - 8f;
             if ((x0 < edge && x1 >= edge) || (x0 > edge && x1 <= edge)) {
                 lane = lane == Lane.BACK ? Lane.FRONT : Lane.BACK;
-                if (act == Act.MOVE && Math.random() < 0.3 && listener != null) { target = i; act = Act.TAP; actAt = now(); Runnable cont = after; after = () -> moveTo(tx, cont); }
+                if (act == Act.MOVE && rnd.nextDouble() < 0.3 && listener != null) { target = i; act = Act.TAP; actAt = now(); Runnable cont = after; after = () -> moveTo(tx, cont); }
             }
         }
     }

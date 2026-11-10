@@ -97,13 +97,14 @@ public final class HudState {
 
     // ---- mischief ----
     public void tip(int obj, long nowMs) {
-        if (tipAt[obj] >= 0) return;
+        if (obj < 0 || obj >= OBJECTS || tipAt[obj] >= 0) return;    // runs on SystemUI's main thread: never throw
         tipAt[obj] = nowMs;
         fixAt[obj] = -1L;
     }
 
     /** A passing paw: 300 ms of scanline jitter, nothing falls. */
     public void tap(int obj, long nowMs) {
+        if (obj < 0 || obj >= OBJECTS) return;
         tapAt[obj] = nowMs;
     }
 
@@ -116,7 +117,7 @@ public final class HudState {
 
     /** The cat sets it upright on arrival (or the user tapped it): re-project now, from the current angle. */
     public void fix(int obj, long nowMs) {
-        if (tipAt[obj] < 0) return;
+        if (obj < 0 || obj >= OBJECTS || tipAt[obj] < 0) return;
         fixAt[obj] = nowMs;
     }
 
