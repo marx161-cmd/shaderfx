@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""SDF atlas for cutout.agsl (scope.md 2026-11-10 "SPEC: TOP-BAND HUD v1").
+
+One row of CELL x CELL cells at y >= 1, metrics row at y = 0:
+  pixel x=i      red = advance of cell i in px (inked width at cell scale)
+  pixel x=100..103 red = [CELL, cells_total, battery_cells_start, sdf_range_px]
+Cells: 0-9 digits, 10 '.', 11 ☭, 12 ⛧, 13 %, 14 °, 15 '-'  (glyphs: Storopia, symbol-font fallback),
+       16 battery body, 17 battery cavity, 18 battery emblem  (from the battery PNG's alpha / cyan / red).
+Encoding: R = 128 + clamp(d / range, -1, 1) * 127 with d = signed distance in cell px (negative inside);
+          G = 255 inside the mask else 0;  B unused;  A = 255.
+Run WITHOUT python -I (scipy lives in the user site-packages).
+Usage: make_sdf_atlas.py [--out shaders/live/cutout_shapes.png] [--battery tools/art/battery_src.png] [--cell 64] [--range 8]
+"""
+import argparse
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage as ndi
+
+ROOT = Path(__file__).resolve().parents[1]
+GLYPHS = list("0123456789.") + ["☭", "⛧", "%", "°", "-"]
+BATT_START = len(GLYPHS)          # 16
+CELLS = BATT_START + 3            # 19
+RASTER = 512                      # work size before the EDT
+SYMBOL_FONTS = ["/usr/share/fonts/google-noto/NotoSansSymbols-Regular.ttf",
+                "/usr/share/fonts/google-noto-sans-symbols-fonts/NotoSansSymbols-Regular.ttf"]
+
+
+def find_font(paths, size):
+    for p in paths:
+        if Path(p).exists():
+            return ImageFont.truetype(p, size)
+    import subprocess
+    out = subprocess.run(["fc-match", "-f", "%{file}", "Noto Sans Symbols"], capture_output=True, text=True).stdout
+    return ImageFont.truetype(out.strip(), size)
+
+
+def has_glyph(font, ch):
+    m = font.getmask(ch).getbbox()
+    n = font.getmask("￿").getbbox()       # .notdef shape for comparison
+    return m is not None and m != n
+
+
+def glyph_mask(ch, storopia, symbols):
+    font = storopia if has_glyph(storopia, ch) else symbols
+    im = Image.new("L", (RASTER, RASTER), 0)
+    d = ImageDraw.Draw(im)
+    bb = font.getbbox(ch)
+    w, h = bb[2] - bb[0], bb[3] - bb[1]
+    d.text(((RASTER - w) / 2 - bb[0], (RASTER - h) / 2 - bb[1]), ch, font=font, fill=255)
+    return np.array(im) > 128
+
+
+def battery_masks(path):
+    im = np.array(Image.open(path).convert("RGBA")).astype(int)
+    r, g, b, a = (im[:, :, i] for i in range(4))
+    body = a > 128
+    emblem = (r > 200) & (g < 90) & (b < 110) & body
+    cyan = (r < 60) & (g > 200) & (b > 220) & body
+    lab, _ = ndi.label(cyan)
+    centre = lab[im.shape[0] // 2, im.shape[1] // 2]
+    cavity = lab == centre if centre else cyan
+    ys, xs = np.nonzero(body)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    pad = int(0.06 * max(y1 - y0, x1 - x0))
+    y0, y1, x0, x1 = y0 - pad, y1 + pad, x0 - pad, x1 + pad
+    out = []
+    for m in (body, cavity, emblem):
+        crop = np.zeros((y1 - y0, x1 - x0), bool)
+        sy0, sx0 = max(0, y0), max(0, x0)
+        crop[sy0 - y0:sy0 - y0 + (min(m.shape[0], y1) - sy0), sx0 - x0:sx0 - x0 + (min(m.shape[1], x1) - sx0)] = \
+            m[sy0:min(m.shape[0], y1), sx0:min(m.shape[1], x1)]
+        side = max(crop.shape)
+        sq = np.zeros((side, side), bool)
+        oy, ox = (side - crop.shape[0]) // 2, (side - crop.shape[1]) // 2
+        sq[oy:oy + crop.shape[0], ox:ox + crop.shape[1]] = crop
+        out.append(np.array(Image.fromarray(sq.astype(np.uint8) * 255).resize((RASTER, RASTER), Image.LANCZOS)) > 128)
+    return out
+
+
+def sdf_cell(mask, cell, rng):
+    """mask at RASTER -> (R, G) arrays at cell size: R = encoded distance, G = inside."""
+    d = ndi.distance_transform_edt(~mask) - ndi.distance_transform_edt(mask)   # px at RASTER, +outside
+    scale = cell / RASTER
+    d_small = np.array(Image.fromarray(d.astype(np.float32), mode="F").resize((cell, cell), Image.LANCZOS)) * scale
+    r = np.clip(128 + np.clip(d_small / rng, -1, 1) * 127, 0, 255)
+    g = np.where(d_small < 0, 255, 0)
+    return r.astype(np.uint8), g.astype(np.uint8), d_small
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(ROOT / "shaders/live/cutout_shapes.png"))
+    ap.add_argument("--battery", default=str(ROOT / "tools/art/battery_src.png"))
+    ap.add_argument("--cell", type=int, default=64)
+    ap.add_argument("--range", type=int, default=8)
+    a = ap.parse_args()
+    cell, rng = a.cell, a.range
+    storopia = ImageFont.truetype(str(ROOT / "tools/fonts/Storopia.ttf"), int(RASTER * 0.7))
+    symbols = find_font(SYMBOL_FONTS, int(RASTER * 0.7))
+    masks = [glyph_mask(ch, storopia, symbols) for ch in GLYPHS] + battery_masks(a.battery)
+    img = np.zeros((cell + 1, CELLS * cell, 4), np.uint8)
+    img[:, :, 3] = 255
+    for i, m in enumerate(masks):
+        r, g, d = sdf_cell(m, cell, rng)
+        img[1:, i * cell:(i + 1) * cell, 0] = r
+        img[1:, i * cell:(i + 1) * cell, 1] = g
+        cols = np.nonzero((d < 0).any(axis=0))[0]
+        adv = int(cols.max() - cols.min() + 1 + 0.12 * cell) if len(cols) else cell // 2
+        img[0, i, 0] = min(255, adv)
+    for j, v in enumerate([cell, CELLS, BATT_START, rng]):
+        img[0, 100 + j, 0] = v
+    Image.fromarray(img, "RGBA").save(a.out)
+    print(f"{a.out}: {img.shape[1]}x{img.shape[0]} cells {CELLS} x {cell}px range {rng}px")
+
+
+if __name__ == "__main__":
+    main()
