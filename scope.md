@@ -708,3 +708,10 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   not tested; the debug digits in the 12 % state are small (cavity-bound); README/docs entry below.
 - 2026-11-10 09:45 correction: the phone IS on a real charger (dumpsys after `reset`: AC powered true, 76 -> 78 %), so
   the "startle after unplug" was never testable this morning; the asleep-by-the-ring frame is her charging nap. Not a bug.
+- 2026-11-10 09:50 user (live): "still sitting at the lower edge of the cutout instead of the upper one" + "the green
+  debug bar is back". (1) RAIL = island-pill bottom: floorY = barH - 4 = 63 px (NekoBrain), so readouts/battery/clock
+  live in the 67 px status bar row again ("aligns with the island pill, we aren't using that space anymore"). Neko's
+  ring ladder is now 10 px tall (ring top 53) — harmless, revisit if it looks odd. (2) GREEN BAR = the lens over a
+  BLACK app background: the "most opposite" palette colour of black is bright green at full strength -> solid bar.
+  Fix in cutout.agsl: `lensPresence()` fades the slab to 0 over near-black (luma + 0.5*saturation < 0.04..0.22);
+  the lens only shows where there is content under it. User: "yes its gone".

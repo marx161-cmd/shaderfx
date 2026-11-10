@@ -103,7 +103,7 @@ final class NekoBrain {
         if (dx < bridgeJoinDx()) return ringY - (float) Math.sqrt(Math.max(0f, ringR * ringR - dx * dx));
         return bridgeY();
     }
-    float floorY() { return ringY + 0.5f * ringR; }                   // 2026-11-10 user: "everything is too low" (was ringR + 2)
+    float floorY() { return barH - 4f; }                              // 2026-11-10 user: rail aligns with the island pill (bottom y 63 of the 67 px bar); was ring bottom + 2, then ringY + r/2
     /** the rail: from the ladder (ring's right side) to the right edge of the last object */
     float floorX0() { return ladderX(); }
     float floorX1() { return haveObjects ? objX[OBJECTS - 1] + objW[OBJECTS - 1] - 0.5f * CELL * SCALE : ladderX() + FLOOR_W; }

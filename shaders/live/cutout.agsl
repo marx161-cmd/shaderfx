@@ -395,11 +395,20 @@ vec3 lensColor(vec2 p) {
     if (d3 > best) { best = d3; pick = HUD_DARK; }
     return pick * (0.55 + 0.45 * (1.0 - y));                        // the backdrop's texture, inverted, inside the pick
 }
+// how much content is under the band: 0 over (near-)black, 1 over bright or saturated content
+float lensPresence(vec2 p) {
+    vec2 bq = p * iBehindSize / iResolution;
+    vec3 c = iBehind.eval(bq).rgb;
+    float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    return smoothstep(0.04, 0.22, y + 0.5 * sat);
+}
 vec4 lensLayer(vec2 p) {
     if (iRail.w <= 0.0 || p.x < iRail.x - 24.0 || p.x > iRail.y + 24.0 || p.y > iRail.z + 2.0) return vec4(0.0);
     float edge = smoothstep(iRail.x - 24.0, iRail.x, p.x) * (1.0 - smoothstep(iRail.y, iRail.y + 24.0, p.x));
     float a = iRail.w * edge;
     vec3 col = iBehindOn > 0.5 ? lensColor(p) : HUD_DARK;
+    if (iBehindOn > 0.5) a *= lensPresence(p);                       // nothing under the band -> no slab (black app bg gave a solid green bar, 2026-11-10)
     return vec4(col * a, a);
 }
 
