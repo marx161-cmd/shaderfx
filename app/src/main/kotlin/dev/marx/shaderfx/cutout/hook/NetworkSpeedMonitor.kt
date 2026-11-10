@@ -141,6 +141,16 @@ object NetworkSpeedMonitor {
         )
     }
 
+    /** HUD v1 (scope.md 2026-11-10): the band's NetSpeed samples both directions on the transport interface. */
+    @JvmStatic fun ifaceNow(): String? = transportInterface()
+    @JvmStatic fun rxBytes(iface: String?): Long = readRxBytes(iface)
+    @JvmStatic fun txBytes(iface: String?): Long =
+        when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> TrafficStats.getTotalTxBytes()
+            iface != null -> TrafficStats.getTxBytes(iface)
+            else -> TrafficStats.UNSUPPORTED.toLong()
+        }
+
     private fun readRxBytes(iface: String?): Long =
         when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> TrafficStats.getTotalRxBytes()

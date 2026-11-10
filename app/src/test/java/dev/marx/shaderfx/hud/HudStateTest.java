@@ -100,4 +100,16 @@ public class HudStateTest {
         assertEquals(1f, h.battHot(), 0.01f);
         assertEquals(1f, h.battLevel(), 0.01f);
     }
+
+    @Test
+    public void tap_glitchPulse_300ms() {
+        h.tap(2, 1000L);
+        assertTrue(h.objGlitch(1100L)[2] > 0.3f);
+        assertEquals(0f, h.objTip(1100L)[2], 0.01f);                 // a tap never tips
+        assertEquals(0f, h.objGlitch(1400L)[2], 0.01f);
+        float[] tipped = h.tipped(1100L);
+        assertEquals(0f, tipped[2], 0.01f);
+        h.tip(1, 1000L);
+        assertEquals(1f, h.tipped(1500L)[1], 0.01f);
+    }
 }

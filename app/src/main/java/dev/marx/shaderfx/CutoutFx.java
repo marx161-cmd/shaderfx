@@ -12,6 +12,8 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.View;
+
+import dev.marx.shaderfx.hud.HudState;
 import android.view.WindowManager;
 
 /**
@@ -27,7 +29,8 @@ import android.view.WindowManager;
  */
 public final class CutoutFx implements Choreographer.FrameCallback {
     static final ShaderFile FILE = new ShaderFile("cutout.agsl", "cutout.txt");
-    static final int BAND_H = 330;
+    public static final int BAND_H = 330;
+    static final float RIGHT_EDGE = 1250f;             // HUD rail end (scope.md 2026-11-10)
     private static final int IDLE_FPS = 12;
     private static final int MAX_CHARS = 64;      // full filename, it scrolls (user 2026-11-09)
     private static CutoutFx instance;
@@ -62,6 +65,23 @@ public final class CutoutFx implements Choreographer.FrameCallback {
     private final float[] codes = new float[MAX_CHARS];
     private float shown = -1f;                 // eased progress 0..1 (or -1)
     private static final NekoBrain cat = new NekoBrain();
+    // ---- HUD v1 (scope.md 2026-11-10) ----
+    private final HudState hud = new HudState();
+    private final Sprite shapes = new Sprite("cutout_shapes.png", true);
+    private final NetSpeed net;
+    private int[] shapeAdv;
+    private long shapeAdvMtime = -1;
+    private boolean lastCharging, chargingKnown;
+    private int lastHour = -1;
+    private boolean shapesWarned;
+    // debug overrides (/data/local/tmp/shaderfx/hud_debug.txt)
+    private static final java.io.File DEBUG = new java.io.File(ShaderFile.DIR, "hud_debug.txt");
+    private long debugMtime = -1;
+    private int[] dbgTime;             // {h, m}
+    private Integer dbgBatt;
+    private Boolean dbgCharging;
+    private Float dbgTemp;
+    private double[] dbgNet;           // {down, up} bytes/s
     private long lastFrame;
     private boolean framing, idling;
     private static volatile boolean live;
@@ -162,12 +182,92 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         } catch (Throwable ignored) {
         }
         wm.addView(view, lp);
+        cat.setListener(new NekoBrain.Listener() {
+            @Override public void bat(int obj) { hud.tip(obj, SystemClock.elapsedRealtime()); startFrames(); }
+            @Override public void tap(int obj) { hud.tap(obj, SystemClock.elapsedRealtime()); startFrames(); }
+            @Override public void fixed(int obj) { hud.fix(obj, SystemClock.elapsedRealtime()); startFrames(); }
+            @Override public void batPip() { hud.batPip(SystemClock.elapsedRealtime()); startFrames(); }
+        });
+        net = new NetSpeed(main, () -> main.post(() -> { cat.onNetSpike(); startFrames(); }));
         main.post(this::watch);
+    }
+
+    /** CutoutHook: a quick tap in the band outside the ring -> neko runs there (a tap on the battery = hero). */
+    public static void onBandTap(float x) {
+        CutoutFx i = instance;
+        if (i == null) return;
+        i.main.post(() -> {
+            long now = SystemClock.elapsedRealtime();
+            float[] ox = i.hud.objX(), ow = i.hud.objW();
+            if (x >= ox[HudState.BATTERY] && x <= ox[HudState.BATTERY] + ow[HudState.BATTERY]) i.hud.hero(now);
+            cat.onTap(x);
+            i.startFrames();
+        });
+    }
+
+    /** hud_debug.txt: one `key value` per line — time HH:MM, batt N, charging 0|1, temp C, net DOWN UP,
+     *  tip I, hero, bat, tap X, clear. Persistent keys override live data until `clear` / the file goes. */
+    private void readDebug() {
+        long m = DEBUG.exists() ? DEBUG.lastModified() : 0;
+        if (m == debugMtime) return;
+        debugMtime = m;
+        if (m == 0) { dbgTime = null; dbgBatt = null; dbgCharging = null; dbgTemp = null; dbgNet = null; return; }
+        long now = SystemClock.elapsedRealtime();
+        try {
+            for (String line : new String(java.nio.file.Files.readAllBytes(DEBUG.toPath())).split("\n")) {
+                String[] w = line.trim().split("\s+");
+                if (w.length == 0 || w[0].isEmpty()) continue;
+                switch (w[0]) {
+                    case "time": { String[] hm = w[1].split(":"); dbgTime = new int[]{Integer.parseInt(hm[0]), Integer.parseInt(hm[1])}; break; }
+                    case "batt": dbgBatt = Integer.parseInt(w[1]); break;
+                    case "charging": dbgCharging = !"0".equals(w[1]); break;
+                    case "temp": dbgTemp = Float.parseFloat(w[1]); break;
+                    case "net": dbgNet = new double[]{Double.parseDouble(w[1]), Double.parseDouble(w[2])}; break;
+                    case "tip": hud.tip(Integer.parseInt(w[1]), now); break;
+                    case "hero": hud.hero(now); break;
+                    case "bat": hud.batPip(now); break;
+                    case "tap": cat.onTap(Float.parseFloat(w[1])); break;
+                    case "clear": dbgTime = null; dbgBatt = null; dbgCharging = null; dbgTemp = null; dbgNet = null; break;
+                    default: break;
+                }
+            }
+            Log.i(ShaderFx.TAG, "hud: debug file applied");
+            startFrames();
+        } catch (Throwable t) {
+            Log.w(ShaderFx.TAG, "hud: debug file unreadable: " + t);
+        }
+    }
+
+    /** glyph advances from the SDF atlas metrics row (re-read when the PNG changes) */
+    private void refreshShapeAdvances() {
+        java.io.File f = new java.io.File(ShaderFile.DIR, "cutout_shapes.png");
+        long m = f.lastModified();
+        if (m == shapeAdvMtime) return;
+        shapeAdvMtime = m;
+        try {
+            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(f.getPath());
+            if (b != null) {
+                int cells = (b.getPixel(101, 0) >> 16) & 255;
+                shapeAdv = new int[Math.max(19, cells)];
+                for (int i = 0; i < cells; i++) shapeAdv[i] = (b.getPixel(i, 0) >> 16) & 255;
+                hud.setAdvances(shapeAdv);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void codesU(String name, String nName, int[] codes, int cap) {
+        float[] v = new float[cap];
+        for (int i = 0; i < Math.min(cap, codes.length); i++) v[i] = codes[i];
+        FILE.setArray(name, v);
+        FILE.set(nName, Math.min(cap, codes.length));
     }
 
     /** Slow watcher: is the shader there? keep the canvas ring / bar neko in sync; idle loop. */
     private void watch() {
         BehindCapture.poll(view);                  // lens source (scope.md 2026-11-10)
+        readDebug();
+        refreshShapeAdvances();
         RuntimeShader s = FILE.get();
         boolean ok = s != null && font.get() != null && neko.get() != null;
         if (ok != live) {
@@ -201,7 +301,7 @@ public final class CutoutFx implements Choreographer.FrameCallback {
                 || (errorAt >= 0 && now - errorAt < 1500)
                 || dict != 0 || (dictDoneAt >= 0 && now - dictDoneAt < 1200)
                 || (dlAt >= 0 && progress >= 0 && now - dlAt < 4000)
-                || cat.busy();
+                || cat.busy() || hud.animating(now);
     }
 
     private void startFrames() {
@@ -320,7 +420,51 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         FILE.set("iCatTop", cat.onTop() ? 1f : 0f);
         FILE.set("iFloor", cat.floorX0(), cat.floorX1() + 24f, cat.floorY(), 0f);
         FILE.set("iBridge", cat.bridgeX0(), cat.bridgeX1(), cat.bridgeY(), 0f);
-        FILE.setShared(QsShaderHook.shadeFraction(), BeatSource.get(ctx.getApplicationContext()).frame());
+
+        // ---- HUD v1: data -> HudState -> uniforms (scope.md 2026-11-10) ----
+        float ringRight = b != null ? b.right : 701f;
+        hud.geometry(ringRight, cat.floorY(), RIGHT_EDGE);
+        float temp = dbgTemp != null ? dbgTemp : StatusBarFx.tempC();
+        double dn = dbgNet != null ? dbgNet[0] : net.downBps(), upv = dbgNet != null ? dbgNet[1] : net.upBps();
+        int pct = dbgBatt != null ? dbgBatt : Math.round(Math.max(0f, StatusBarFx.batteryLevel()) * 100f);
+        boolean chg = dbgCharging != null ? dbgCharging : StatusBarFx.isCharging();
+        hud.readouts(temp, dn, upv, pct, chg, StatusBarFx.isHot(), now);
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int hh = dbgTime != null ? dbgTime[0] : cal.get(java.util.Calendar.HOUR_OF_DAY);
+        int mm = dbgTime != null ? dbgTime[1] : cal.get(java.util.Calendar.MINUTE);
+        hud.time(hh, mm, now);
+        if (lastHour >= 0 && hh != lastHour) cat.onHour();
+        lastHour = hh;
+        if (!chargingKnown || chg != lastCharging) {
+            if (chargingKnown) hud.hero(now);
+            cat.onCharging(chg);
+            lastCharging = chg;
+            chargingKnown = true;
+        }
+        float[] ox = hud.objX(), ow = hud.objW();
+        cat.objects(ox, ow, hud.tipped(now));
+        android.graphics.BitmapShader sh = shapes.get();
+        if (FILE.has("iShapes")) {
+            if (sh == null) { if (!shapesWarned) { Log.w(ShaderFx.TAG, "hud: cutout_shapes.png missing, HUD not drawn"); shapesWarned = true; } return null; }
+            s.setInputShader("iShapes", sh);
+            FILE.set("iShapesSize", shapes.width(), shapes.height());
+        }
+        FILE.set("iRail", ox[0] - 10f, RIGHT_EDGE, cat.floorY(), 0.85f);
+        FILE.setArray("iObjX", ox);
+        FILE.setArray("iObjW", ow);
+        FILE.setArray("iObjTip", hud.objTip(now));
+        FILE.setArray("iObjGlitch", hud.objGlitch(now));
+        codesU("iTempCodes", "iTempN", hud.tempCodes(), 3);
+        codesU("iDownCodes", "iDownN", hud.downCodes(), 4);
+        codesU("iUpCodes", "iUpN", hud.upCodes(), 4);
+        codesU("iBattCodes", "iBattN", hud.battCodes(), 3);
+        FILE.set("iBatt", hud.battLevel(), hud.battCharging(), hud.battHot(), hud.heroScale(now));
+        FILE.setArray("iTixLit", hud.tixLit());
+        FILE.setArray("iTixOff", hud.tixOffset(now));
+        FILE.set("iCatLane", cat.lane() == NekoBrain.Lane.FRONT ? 1f : 0f);
+        BeatSource.Frame bf = BeatSource.get(ctx.getApplicationContext()).frame();
+        BehindCapture.setFast(bf.on);
+        FILE.setShared(QsShaderHook.shadeFraction(), bf);
         return s;
     }
 }

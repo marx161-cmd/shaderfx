@@ -163,6 +163,7 @@ object CutoutHook {
     private var downX = 0f
     private var downY = 0f
     private var armed = false
+    private var bandArmed = false            // HUD v1: a tap anywhere else in the band calls neko over
     private var monitor: Any? = null
     private var receiver: Any? = null   // keep a strong ref, or the receiver is GC'd
 
@@ -207,11 +208,12 @@ object CutoutHook {
             MotionEvent.ACTION_DOWN -> {
                 val box = tapBox(ctx)
                 armed = box != null && box.contains(e.rawX.toInt(), e.rawY.toInt())
+                bandArmed = !armed && e.rawY < CutoutFx.BAND_H && e.rawX > (box?.right ?: 0)
                 downAt = SystemClock.uptimeMillis(); downX = e.rawX; downY = e.rawY
             }
-            MotionEvent.ACTION_MOVE -> if (armed) {
+            MotionEvent.ACTION_MOVE -> if (armed || bandArmed) {
                 val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-                if (Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) armed = false
+                if (Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) { armed = false; bandArmed = false }
             }
             MotionEvent.ACTION_UP -> {
                 if (armed && SystemClock.uptimeMillis() - downAt <= TAP_MS) {
@@ -220,10 +222,12 @@ object CutoutHook {
                     // GuakeReceiver) get the implicit broadcast too, even right after an update (stopped state).
                     ctx.sendBroadcast(Intent(ACTION_TOGGLE).addFlags(Intent.FLAG_RECEIVER_FOREGROUND or 0x01000000 or Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
                     log("cutout tap -> $ACTION_TOGGLE")
+                } else if (bandArmed && SystemClock.uptimeMillis() - downAt <= TAP_MS) {
+                    CutoutFx.onBandTap(e.rawX)
                 }
-                armed = false
+                armed = false; bandArmed = false
             }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> armed = false
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> { armed = false; bandArmed = false }
         }
     }
 

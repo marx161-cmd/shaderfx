@@ -23,7 +23,8 @@ public final class HudState {
     private final float[] objX = new float[OBJECTS], objW = new float[OBJECTS];
     private int[] tempCodes = new int[0], downCodes = new int[0], upCodes = new int[0], battCodes = new int[0];
     private float battLevel, battCharging, battHot;
-    private final long[] tipAt = new long[OBJECTS], fixAt = new long[OBJECTS];
+    private final long[] tipAt = new long[OBJECTS], fixAt = new long[OBJECTS], tapAt = new long[OBJECTS];
+    public static final long TAP_MS = 300L;
     private long heroAt = -1L;
     private int hour = -1;
 
@@ -31,6 +32,7 @@ public final class HudState {
         java.util.Arrays.fill(adv, 32);
         java.util.Arrays.fill(tipAt, -1L);
         java.util.Arrays.fill(fixAt, -1L);
+        java.util.Arrays.fill(tapAt, -1L);
     }
 
     /** Glyph advances from the atlas metrics row (cell px). */
@@ -93,6 +95,18 @@ public final class HudState {
         fixAt[obj] = -1L;
     }
 
+    /** A passing paw: 300 ms of scanline jitter, nothing falls. */
+    public void tap(int obj, long nowMs) {
+        tapAt[obj] = nowMs;
+    }
+
+    /** 1 for objects currently knocked over (tipping, lying or re-projecting), for NekoBrain.objects(). */
+    public float[] tipped(long nowMs) {
+        float[] v = new float[OBJECTS];
+        for (int i = 0; i < OBJECTS; i++) v[i] = tipAngle(i, nowMs) > 0f ? 1f : 0f;
+        return v;
+    }
+
     /** The cat sets it upright on arrival (or the user tapped it): re-project now, from the current angle. */
     public void fix(int obj, long nowMs) {
         if (tipAt[obj] < 0) return;
@@ -148,6 +162,7 @@ public final class HudState {
     public float[] objGlitch(long nowMs) {
         float[] v = new float[OBJECTS];
         for (int i = 0; i < OBJECTS; i++) {
+            if (tapAt[i] >= 0 && nowMs - tapAt[i] < TAP_MS) v[i] = 0.6f;
             if (tipAt[i] < 0) continue;
             long t0 = tipAt[i];
             long reStart = fixAt[i] >= 0 ? fixAt[i] : t0 + TIP_MS + FALL_MS;
@@ -171,7 +186,7 @@ public final class HudState {
 
     /** Anything in motion (tips, hero, rolling pips) -> CutoutFx renders at full rate. */
     public boolean animating(long nowMs) {
-        for (int i = 0; i < OBJECTS; i++) if (tipAt[i] >= 0) return true;
+        for (int i = 0; i < OBJECTS; i++) if (tipAt[i] >= 0 || (tapAt[i] >= 0 && nowMs - tapAt[i] < TAP_MS)) return true;
         if (heroAt >= 0 && nowMs - heroAt < HERO_MS + 300L) return true;
         for (float o : tix.offsetPack(nowMs)) if (o > 0f && o < 1f) return true;
         return false;

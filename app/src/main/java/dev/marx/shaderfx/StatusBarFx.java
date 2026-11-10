@@ -75,6 +75,7 @@ final class StatusBarFx implements Choreographer.FrameCallback {
     private float eventSeed;
     private double lastBeatCount = -1;
     private float battery = -1f;
+    private boolean charging;
     private static final float HOT_ON = 40f, HOT_OFF = 39f;
     private float tempC = -1f;
     private boolean hot;
@@ -103,6 +104,9 @@ final class StatusBarFx implements Choreographer.FrameCallback {
     static float gapX0() { StatusBarFx i = instance; return i != null ? i.gap[0] : 0f; }
     static float gapX1() { StatusBarFx i = instance; return i != null ? i.gap[1] : 0f; }
     static boolean isHot() { StatusBarFx i = instance; return i != null && i.hot; }
+    static boolean isCharging() { StatusBarFx i = instance; return i != null && i.charging; }
+    static float tempC() { StatusBarFx i = instance; return i != null ? i.tempC : -1f; }
+    static float batteryLevel() { StatusBarFx i = instance; return i != null ? i.battery : -1f; }
     /** Left edge of the temperature pill (approximate, ~ statusbar/cutout.agsl pillX0), -1 if none. */
     static float pillLeft() {
         StatusBarFx i = instance;
@@ -167,6 +171,7 @@ final class StatusBarFx implements Choreographer.FrameCallback {
             if (Intent.ACTION_BATTERY_CHANGED.equals(a)) {
                 int lv = i.getIntExtra("level", -1), sc = i.getIntExtra("scale", 100);
                 if (lv >= 0 && sc > 0) battery = lv / (float) sc;
+                charging = i.getIntExtra("plugged", 0) != 0;
                 int t10 = i.getIntExtra("temperature", Integer.MIN_VALUE);   // tenths of a degree C
                 if (t10 != Integer.MIN_VALUE) temperature(t10 / 10f);
                 return;

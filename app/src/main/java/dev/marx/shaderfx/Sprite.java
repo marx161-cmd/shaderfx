@@ -19,9 +19,16 @@ final class Sprite {
     private BitmapShader shader;
     private int w, h;
     private long mtime = -1, lastCheck;
+    private final boolean linear;
 
     Sprite(String name) {
+        this(name, false);
+    }
+
+    /** linear = bilinear sampling (distance-field atlases); default = hard pixels (sprites). */
+    Sprite(String name, boolean linear) {
         file = new File(ShaderFile.DIR, name);
+        this.linear = linear;
     }
 
     BitmapShader get() {
@@ -38,7 +45,7 @@ final class Sprite {
             Bitmap b = BitmapFactory.decodeFile(file.getPath());
             if (b == null) throw new IllegalArgumentException("not a bitmap");
             BitmapShader bs = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            bs.setFilterMode(BitmapShader.FILTER_MODE_NEAREST);   // hard pixels
+            bs.setFilterMode(linear ? BitmapShader.FILTER_MODE_LINEAR : BitmapShader.FILTER_MODE_NEAREST);
             shader = bs;
             w = b.getWidth();
             h = b.getHeight();
