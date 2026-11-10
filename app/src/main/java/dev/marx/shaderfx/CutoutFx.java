@@ -205,8 +205,9 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         if (i == null) return;
         i.main.post(() -> {
             long now = SystemClock.elapsedRealtime();
-            float[] ox = i.hud.objX(), ow = i.hud.objW();
-            if (x >= ox[HudState.BATTERY] && x <= ox[HudState.BATTERY] + ow[HudState.BATTERY]) i.hud.hero(now);
+            int obj = i.hud.objectAt(x);
+            if (obj == HudState.BATTERY) i.hud.hero(now);
+            i.hud.show(obj, now);                            // HUD v2: the tapped symbol drops its exact number below the bar
             cat.onTap(x);
             i.startFrames();
         });
@@ -233,7 +234,7 @@ public final class CutoutFx implements Choreographer.FrameCallback {
                     case "tip": hud.tip(Integer.parseInt(w[1]), now); break;
                     case "hero": hud.hero(now); break;
                     case "bat": hud.batPip(now); break;
-                    case "tap": cat.onTap(Float.parseFloat(w[1])); break;
+                    case "tap": { float tx = Float.parseFloat(w[1]); hud.show(hud.objectAt(tx), now); cat.onTap(tx); break; }
                     case "clear": dbgTime = null; dbgBatt = null; dbgCharging = null; dbgTemp = null; dbgNet = null; break;
                     default: break;
                 }
@@ -459,14 +460,17 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         }
         FILE.set("iRail", ox[0] - 10f, RIGHT_EDGE, cat.floorY(), 0.85f);
         FILE.setArray("iObjX", ox);
-        FILE.set("iGlyphH", hud.glyphH());
+        FILE.set("iGlyphH", hud.symH());                 // HUD v2: symbol INK height
+        float[] fl = hud.fills(), shw = hud.showEnv(now);
+        FILE.set("iFill", fl[0], fl[1], fl[2], fl[3]);
+        FILE.set("iShow", shw[0], shw[1], shw[2], shw[3]);
         FILE.setArray("iObjW", ow);
         FILE.setArray("iObjTip", hud.objTip(now));
         FILE.setArray("iObjGlitch", hud.objGlitch(now));
         codesU("iTempCodes", "iTempN", hud.tempCodes(), 3);
         codesU("iDownCodes", "iDownN", hud.downCodes(), 4);
         codesU("iUpCodes", "iUpN", hud.upCodes(), 4);
-        codesU("iBattCodes", "iBattN", hud.battCodes(), 3);
+        codesU("iBattCodes", "iBattN", hud.battCodes(), 4);
         FILE.set("iBatt", hud.battLevel(), hud.battCharging(), hud.battHot(), hud.heroScale(now));
         FILE.setArray("iTixLit", hud.tixLit());
         FILE.setArray("iTixOff", hud.tixOffset(now));

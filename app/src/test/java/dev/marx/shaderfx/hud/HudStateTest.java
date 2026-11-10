@@ -23,25 +23,67 @@ public class HudStateTest {
         h.time(23, 45, 0L);
         float[] x = h.objX(), w = h.objW();
         assertEquals(5, x.length);
-        assertEquals(701f + HudState.EDGE_PAD, x[0], 0.01f);          // temp first, EDGE_PAD off the ring
+        assertEquals("right-aligned: clock ends at the right edge", 1208f, x[4] + w[4], 0.01f);
+        assertTrue("never left of the ring", x[0] >= 701f + HudState.EDGE_PAD);
         for (int i = 0; i + 1 < 5; i++) {
-            assertTrue("object " + i + " overlaps " + (i + 1), x[i] + w[i] + HudState.GAP <= x[i + 1] + 0.01f);
+            float g = i == HudState.DOWN ? HudState.NET_GAP : HudState.GAP;
+            assertTrue("object " + i + " overlaps " + (i + 1), x[i] + w[i] + g <= x[i + 1] + 0.01f);
         }
         assertTrue("clock past the right edge", x[4] + w[4] <= 1208f + 0.01f);
         assertEquals(HudState.TIX_W, w[4], 0.01f);
         assertEquals(HudState.BATT_W, w[3], 0.01f);
+        assertEquals(HudState.TEMP_W, w[0], 0.01f);
+        assertEquals(HudState.NET_W, w[1], 0.01f);
     }
 
     @Test
-    public void layout_wideValues_sizeFixed_bunchedLeft() {
-        int[] adv = new int[19];
-        java.util.Arrays.fill(adv, 30);                 // real Storopia digits measure 28-30 px per 64 px cell
-        h.setAdvances(adv);
+    public void symbols_fixedWidth_whateverTheValues() {
         h.readouts(99f, 999_000_000, 999_000_000, 100, false, false, 0L);
+        float[] w1 = h.objW();
+        h.readouts(5f, 0, 0, 3, false, false, 0L);
+        assertArrayEquals(w1, h.objW(), 0.001f);
+        assertEquals(HudState.GAP, h.gap(), 0.01f);
+    }
+
+    @Test
+    public void tempFill_decadeColours() {
+        h.readouts(34f, 0, 0, 50, false, false, 0L);
+        assertEquals(0.5f, h.fills()[0], 1e-4f);  assertEquals(1f, h.fills()[1], 0f);   // 30s green, 34 = 50 %
+        h.readouts(39f, 0, 0, 50, false, false, 0L);
+        assertEquals(1f, h.fills()[0], 1e-4f);
+        h.readouts(40f, 0, 0, 50, false, false, 0L);
+        assertEquals(0.1f, h.fills()[0], 1e-4f);  assertEquals(2f, h.fills()[1], 0f);   // 40 = red sliver
+        h.readouts(27f, 0, 0, 50, false, false, 0L);
+        assertEquals(0.8f, h.fills()[0], 1e-4f);  assertEquals(0f, h.fills()[1], 0f);   // 20s blue
+        h.readouts(55f, 0, 0, 50, false, false, 0L);
+        assertEquals(1f, h.fills()[0], 1e-4f);
+        h.readouts(12f, 0, 0, 50, false, false, 0L);
+        assertEquals(0.1f, h.fills()[0], 1e-4f);  assertEquals(0f, h.fills()[1], 0f);
+    }
+
+    @Test
+    public void netFill_log() {
+        assertEquals(0f, HudState.netFill(0), 0f);
+        assertEquals(0f, HudState.netFill(1000), 0f);
+        assertEquals(1f, HudState.netFill(100_000_000), 1e-4f);
+        float a = HudState.netFill(100_000), b = HudState.netFill(1_000_000);
+        assertTrue(a > 0f && b > a && b < 1f);
+    }
+
+    @Test
+    public void tap_show_envelope_and_objectAt() {
+        h.readouts(32f, 0, 0, 50, false, false, 0L);
         float[] x = h.objX(), w = h.objW();
-        assertEquals("one fixed size, never a fit rule", HudState.GLYPH_H, h.glyphH(), 0.01f);
-        assertEquals("objects stay bunched at the small gap", HudState.GAP, h.gap(), 0.01f);
-        assertTrue("clock inside the corner arc", x[4] + w[4] <= 1208f + 0.01f);
+        assertEquals(HudState.BATTERY, h.objectAt(x[3] + w[3] * 0.5f));
+        assertEquals(HudState.TEMP, h.objectAt(x[0] + 1f));
+        assertEquals(-1, h.objectAt(100f));
+        h.show(HudState.DOWN, 1000L);
+        assertEquals(0f, h.showEnv(1000L)[1], 1e-4f);
+        assertEquals(1f, h.showEnv(2000L)[1], 0f);
+        assertTrue(h.animating(2000L));
+        assertEquals(0f, h.showEnv(1000L + 3400L)[1], 0f);
+        h.show(HudState.CLOCK, 0L);                     // the clock has no number to drop: ignored, no throw
+        h.show(-1, 0L);
     }
 
     @Test
@@ -92,10 +134,10 @@ public class HudStateTest {
     @Test
     public void codes_followReadouts() {
         h.readouts(31.6f, 5_200_000, 100_000, 100, true, true, 0L);
-        assertArrayEquals(new int[]{3, 2}, h.tempCodes());
+        assertArrayEquals(new int[]{3, 2, Readouts.CELL_DEGREE}, h.tempCodes());
         assertArrayEquals(new int[]{5, 10, 2}, h.downCodes());
         assertArrayEquals(new int[]{0, 10, 1}, h.upCodes());
-        assertArrayEquals(new int[]{1, 0, 0}, h.battCodes());
+        assertArrayEquals(new int[]{1, 0, 0, Readouts.CELL_PERCENT}, h.battCodes());
         assertEquals(1f, h.battCharging(), 0.01f);
         assertEquals(1f, h.battHot(), 0.01f);
         assertEquals(1f, h.battLevel(), 0.01f);

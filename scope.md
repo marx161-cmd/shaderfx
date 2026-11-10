@@ -757,3 +757,49 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   col = mix(teal*0.45, HUD_DARK, iDark), alpha = 0.85 * mix(0.3, 0.8, iDark) -> faint teal glass over dark content,
   dark glass over bright content so the holograms stay readable. Costs nothing per frame; no binders. Tint values are
   the knobs to tune live. hud_lens.txt gone; BehindCapture.ENABLED=false (a stray flag file can no longer start it).
+- 2026-11-10 (afternoon) DECISION — HUD v2 "symbols, not numbers". User, after a live screenshot showed the HUD
+  less legible than the stock status bar (green-on-green, thin slanted 30 px digits, ☭/⛧ fused with their digits,
+  battery 62x30 with emblem + cut-out % unreadable): "ditch the current bat, temp and net, replace each with 1 symbol
+  (maybe 2 for net) and colour code where necessary". KEPT as is: neko, the Tix clock ("the one thing that's readable").
+  SPEC:
+  * TEMP = one solid upright ☭ that FILLS from the bottom in 10 % steps of the current decade, colour = decade
+    (user's scheme): 20-29 BLUE, 30-39 GREEN (bar teal-green #00FFA3), 40+ RED (#FF0062). fill = (t mod 10 + 1)/10, so
+    30 = a 10 % sliver, 39 = full; at 40 it turns red and drops to a sliver. < 20 = blue sliver, >= 50 = full red.
+  * NET = two ⛧: down (upright) fills from the TOP down, up (flipped) fills from the BOTTOM up; fill = log scale
+    3.2 KB/s .. 100 MB/s (each 10x = ~22 %); zero = outline only. The pair sits closer together than other objects.
+  * BATTERY = the user's battery BODY only (no emblem, no digits), draining left to right; red < 20 %, charging = the
+    fill edge breathes (as before).
+  * Unfilled part of every symbol = outline + faint inner tint; every symbol gets a dark halo so it reads on the slab.
+    Upright (no 8 deg lean), symbol ink ~34 px tall (was ~23 px ink in 30 px cells).
+  * TAP a symbol -> its exact number (34°, 2.1, 0.0, 76%) drops out BELOW the bar as a hologram for 3 s, then fades
+    back up (user's original idea). The cat still runs to the tap (user: "we keep the cat"); battery tap = hero.
+- 2026-11-10 17:37-17:38 SYSTEMUI CRASH LOOP x3 (my fault, install ORDER): `shaderfx push cutout` went out ~1 min
+  BEFORE the APK install; the OLD module filled iBattCodes with 3 floats, the NEW shader declares iBattCodes[4] ->
+  "mismatch in byte size for uniform" in CutoutFx.codesU on SystemUI's main thread. Stopped by itself when the new
+  APK + SystemUI restart landed (hooks 17:38:13, stable after). RULE: when a shader change alters a uniform's SIZE or
+  adds a uniform the old code sets wrongly, INSTALL THE APK FIRST, then push the shader (or push both before one
+  restart). Real fix, not built: ShaderFile.setArray should catch IllegalArgumentException and log, never throw.
+- 2026-11-10 17:38 HUD v2 INSTALLED, UNCOMMITTED, user to judge. Live: ☭ / ⛧ / flipped ⛧ / battery body / Tix.
+  Debug check (temp 34, net 2.1 / 0.04 MB/s, batt 15, tap on ☭): "34°" dropped below the bar in green, battery red.
+  Seen: the cat stands on the ☭ a lot (it is next to her ring spot, and a tap sends her onto the symbol you tapped).
+- 2026-11-10 evening user: "you kept the battery symbol we said we wanted to drop, also that green backdrop is still
+  there". (1) BATTERY = ONE ⚡ bolt (new atlas cell 19, DejaVu Sans Bold, ink 49 cell px like ☭, cells 0-18 unchanged),
+  fills from the bottom, teal, red < 20 %, charging = the fill line breathes, battery tap = hero 2x tall. The user's
+  battery drawing (cells 16-18) is no longer drawn. (2) SLAB REMOVED: lensLayer returns 0 (no teal/dark glass at all);
+  the symbols' dark halo does the contrast. Rail line kept.
+- 2026-11-10 17:50 follow-up: the DejaVu ⚡ and the line ⛧ were thin strokes, so full and empty looked the same on the
+  phone. Cell 19 is now an own CHUNKY BOLT polygon (ink 34x49); new cell 20 = SOLID ⛧ (cell 12 with holes filled):
+  the net symbols fill that body and the pentagram lines are cut out of the filled part (faint lines in the empty
+  part). Checked on the phone: live battery 40 % = bottom 40 % of the bolt solid; debug 30 MB/s down = star almost
+  full from the top, 0.4 MB/s up = lower half, 35 °C = green ☭ 60 %. No slab. SystemUI stable (no crash since 17:38:11).
+- 2026-11-10 evening DECISION (user, after "these symbols don't work for being filled at all"): use the ROM's own
+  crDroid status-bar icon styles, which the user sees in the phone's theme picker: BATTERY = FaintUI battery style
+  (vendor/themes/apks/BatteryStyleFaintUIOverlay.apk: 24x15 body, 4 pill segments, tip), NET = Nothing OS dots
+  (vendor/addons/themes/icons/Wi-Fi/NothingDotWiFi: 3-2-1 dot triangle that lights from the tip; download = as drawn
+  (points down), upload = flipped), TEMP = Aquarium (icons/Statusbar/AquariumSignal: rounded tank, wavy water rises).
+  Drawn ANALYTICALLY in cutout.agsl from the vectors' geometry (rounded boxes, circles, sine water), not the atlas;
+  the bolt / solid-star atlas cells from 17:50 are reverted (atlas back to cells 0-18). Colours unchanged: temp water
+  by decade (20s blue, 30s green, 40+ red, level = degree within the decade), battery red < 20 %, tap = number drops.
+- 2026-11-10 evening user: "Awesome thx" on the crDroid icons (Aquarium / Nothing dots / FaintUI), then "align them
+  right side as before we took over" -> HudState.layout right-aligns the group: clock ends at RIGHT_EDGE (1208), order
+  unchanged (tank, down, up, battery, clock), never starts left of ring + EDGE_PAD. The rail still runs from the tank.
