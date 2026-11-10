@@ -706,3 +706,5 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 - OPEN / unjudged: hero grows to the RIGHT over the clock for its 3 s (grow about the centre or up only?); after
   `dumpsys battery reset` she was asleep by the ring 2 s later (startle not seen, one frame only); 30 Hz music lens
   not tested; the debug digits in the 12 % state are small (cavity-bound); README/docs entry below.
+- 2026-11-10 09:45 correction: the phone IS on a real charger (dumpsys after `reset`: AC powered true, 76 -> 78 %), so
+  the "startle after unplug" was never testable this morning; the asleep-by-the-ring frame is her charging nap. Not a bug.
