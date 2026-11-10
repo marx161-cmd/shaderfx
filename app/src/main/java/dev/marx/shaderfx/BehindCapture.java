@@ -44,11 +44,20 @@ final class BehindCapture {
     private BehindCapture() {
     }
 
+    /**
+     * 2026-11-10 13:30 DISABLED (user: "we can just not do that"): every capture() handed system_server a NEW one-shot
+     * IScreenCaptureListener binder (createSyncCaptureListener); at 30 Hz the live proxy count in system_server rose
+     * ~28/s (5003 -> 5862 in 31 s, dumpsys activity binder-proxies) and ActivityManager killed SystemUI at 6000
+     * ("Too many Binders sent to SYSTEM"), three black screens 12:32-13:29. Real fix if the lens ever comes back: ONE
+     * reusable ScreenCaptureListener binder (own subclass with a per-call latch), never a fresh one per capture.
+     */
+    private static final boolean ENABLED = false;
+
     /** Called from CutoutFx.watch() on the main thread every 500 ms. */
     static void poll(View v) {
         overlay = v;
         if (v.getWidth() > 0 && v.getHeight() > 0) crop = new Rect(0, 0, v.getWidth(), v.getHeight());
-        boolean want = FLAG.exists();
+        boolean want = ENABLED && FLAG.exists();
         if (want) {
             try {
                 policy.setInterval(LensPolicy.intervalFromFlag(new String(java.nio.file.Files.readAllBytes(FLAG.toPath()))));

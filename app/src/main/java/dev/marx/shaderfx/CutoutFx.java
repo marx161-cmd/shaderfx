@@ -192,6 +192,13 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         main.post(this::watch);
     }
 
+    /** StatusBarFx: SystemUI's dark intensity changed -> the slab tint animates with it. */
+    static void onDark() {
+        CutoutFx i = instance;
+        if (i == null) return;
+        i.main.post(i::startFrames);
+    }
+
     /** CutoutHook: a quick tap in the band outside the ring -> neko runs there (a tap on the battery = hero). */
     public static void onBandTap(float x) {
         CutoutFx i = instance;
@@ -411,6 +418,7 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         FILE.set("iNameN", progress >= 0 ? nn : 0);
 
         StatusBarFx.feed(FILE);                 // bar geometry + temperature (+ the old neko clock, unused here)
+        FILE.set("iDark", StatusBarFx.darkIntensity());   // 0 dark content under the bar .. 1 bright (slab tint, no capture)
         cat.geometry(StatusBarFx.barHeight(), StatusBarFx.gapX0(), StatusBarFx.gapX1(), b,
                 ring != null ? ring.strokePx() : 0f, StatusBarFx.pillLeft(), StatusBarFx.isHot());
         cat.step(dt);

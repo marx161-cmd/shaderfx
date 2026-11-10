@@ -60,6 +60,7 @@ uniform float2 iShapesSize;
 uniform float4 iRail;          // x0, x1, y (objects stand on it), slab alpha
 uniform float iObjX[5];        // ☭ temp, ⛧ down, flipped-⛧ up, battery, Tix clock
 uniform float iGlyphH;         // readout glyph height px (HudState.GLYPH_H, fixed 30 since 2026-11-10 12:40)
+uniform float iDark;           // SystemUI dark intensity: 0 = dark content under the bar, 1 = bright (replaces the lens, 2026-11-10 13:35)
 uniform float iObjW[5];
 uniform float iObjTip[5];      // tip angle (deg), 0 = standing
 uniform float iObjGlitch[5];   // 0..1 scanline tear
@@ -420,7 +421,10 @@ vec4 lensLayer(vec2 p) {
     if (iRail.w <= 0.0 || p.x < iRail.x - 24.0 || p.x > iRail.y + 24.0 || p.y > iRail.z + 2.0) return vec4(0.0);
     float edge = smoothstep(iRail.x - 24.0, iRail.x, p.x) * (1.0 - smoothstep(iRail.y, iRail.y + 24.0, p.x));
     float a = iRail.w * edge;
-    vec3 col = iBehindOn > 0.5 ? lensColor(p) : HUD_DARK;
+    // no lens (the capture leaked binders, 2026-11-10 13:30): ONE tint from SystemUI's light/dark bar signal --
+    // dark content under the bar -> faint teal glass, bright content -> dark glass so the holograms stay readable
+    vec3 col = iBehindOn > 0.5 ? lensColor(p) : mix(PILL_A * 0.45, HUD_DARK, iDark);
+    if (iBehindOn <= 0.5) a *= mix(0.3, 0.8, iDark);
     if (iBehindOn > 0.5) a *= lensPresence(p);                       // nothing under the band -> no slab (black app bg gave a solid green bar, 2026-11-10)
     if (iBehindOn > 0.5) a *= mix(0.18, 1.0, lensTexture(p));        // flat colour under the band -> faint tint, not a solid bar (blue app, flashes; 2026-11-10 12:50)
     return vec4(col * a, a);

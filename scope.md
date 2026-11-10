@@ -740,3 +740,20 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   its edges. The 09:50 presence gate only covers near-black. FIX (live, shader only): `lensTexture()` = luma spread
   over a 5x5 box of the 1/4 buffer; slab alpha *= mix(0.18, 1.0, texture). Flat content -> faint tint; the wallpaper's
   mosaic keeps full strength. Undo = drop the one `a *= mix(...)` line in lensLayer. User to judge.
+- 2026-11-10 13:30 SYSTEMUI KILLED x3 (12:32-13:29, user: "screen goes black a short time, twice"): NOT a crash —
+  `ActivityManager: Uid 10347 sent too many (5750) Binders to uid 1000` then `Killing com.android.systemui: Too many
+  Binders sent to SYSTEM`. CAUSE = the LENS CAPTURE: `BehindCapture.capture()` creates a fresh one-shot
+  `ScreenCaptureInternal.createSyncCaptureListener()` binder per call and passes it to WMS.captureDisplay; system_server
+  keeps a BinderProxy per call until its GC frees it; at 30 Hz (media playing) the live count rose 28/s (measured
+  5003 -> 5862 in 31 s) -> limit 6000 -> kill every ~3.5 min of 30 Hz. At 10 Hz GC kept up (the 09:49-12:12 run never
+  hit it). ACTION: hud_lens.txt removed (lens OFF, slab = plain dark fill), BehindCapture.ENABLED = false in code
+  (user: "if it's the screenshot thing we can just not do that"). Real fix, not built: one reusable listener binder.
+  User wants the cheap "luma / bright-and-dark" variant instead — which signal that is = being confirmed.
+- 2026-11-10 13:35 user picked the replacement: SystemUI's OWN light/dark bar signal ("the cheap bright-and-dark thing").
+  BUILT + INSTALLED 13:41: StatusBarFx hooks `DarkIconDispatcherImpl.applyDarkIntensity(float)` (verified in the ROM's
+  SystemUI dex: fields mDarkIntensity/mTintAreas, methods applyDarkIntensity/applyIconTint) -> `iDark` 0..1 (0 = dark
+  content under the bar = light icons, 1 = bright content = dark icons; animates with SystemUI's own tint transition;
+  on the home screen it comes from the wallpaper's colour hints). cutout.agsl lensLayer without the lens:
+  col = mix(teal*0.45, HUD_DARK, iDark), alpha = 0.85 * mix(0.3, 0.8, iDark) -> faint teal glass over dark content,
+  dark glass over bright content so the holograms stay readable. Costs nothing per frame; no binders. Tint values are
+  the knobs to tune live. hud_lens.txt gone; BehindCapture.ENABLED=false (a stray flag file can no longer start it).

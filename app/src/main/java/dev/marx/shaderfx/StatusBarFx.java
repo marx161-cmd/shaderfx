@@ -107,6 +107,11 @@ final class StatusBarFx implements Choreographer.FrameCallback {
     static boolean isCharging() { StatusBarFx i = instance; return i != null && i.charging; }
     static float tempC() { StatusBarFx i = instance; return i != null ? i.tempC : -1f; }
     static float batteryLevel() { StatusBarFx i = instance; return i != null ? i.battery : -1f; }
+    /** SystemUI's own light/dark bar signal: 0 = dark content under the bar (light icons), 1 = bright content (dark icons).
+     *  Fed by DarkIconDispatcherImpl.applyDarkIntensity (hooked below); replaces the lens capture, user 2026-11-10 13:35. */
+    private static volatile float dark = 0f;
+    private static int darkLogs = 0;
+    static float darkIntensity() { return dark; }
     /** Left edge of the temperature pill (approximate, ~ statusbar/cutout.agsl pillX0), -1 if none. */
     static float pillLeft() {
         StatusBarFx i = instance;
@@ -153,6 +158,23 @@ final class StatusBarFx implements Choreographer.FrameCallback {
             Log.i(ShaderFx.TAG, "statusbar: hooked onNotificationPosted x" + n);
         } catch (Throwable t) {
             Log.w(ShaderFx.TAG, "statusbar: notification hook failed (no notification bursts)", t);
+        }
+        try {
+            Class<?> did = XposedHelpers.findClass("com.android.systemui.statusbar.phone.DarkIconDispatcherImpl", cl);
+            int n = XposedBridge.hookAllMethods(did, "applyDarkIntensity", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    if (p.args.length < 1 || !(p.args[0] instanceof Float)) return;
+                    float d = Math.max(0f, Math.min(1f, (Float) p.args[0]));
+                    if (Math.abs(d - dark) < 0.002f) return;
+                    dark = d;
+                    if (darkLogs < 5) { darkLogs++; Log.i(ShaderFx.TAG, "statusbar: dark intensity " + d); }
+                    CutoutFx.onDark();
+                }
+            }).size();
+            Log.i(ShaderFx.TAG, "statusbar: hooked applyDarkIntensity x" + n);
+        } catch (Throwable t) {
+            Log.w(ShaderFx.TAG, "statusbar: dark-intensity hook failed (band slab stays dark)", t);
         }
         Log.i(ShaderFx.TAG, "statusbar: hooked PhoneStatusBarView constructors");
     }
