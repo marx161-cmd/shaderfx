@@ -33,6 +33,7 @@ final class NekoBrain {
     private static final int RUN_R1 = 21, RUN_L1 = 15, WALL_R1 = 23;
     private static final int CLIMB1 = 23, CLIMB2 = 32, CLIMB3 = 31;
     private static final int CRAWL_A = 1000, CRAWL_B = 1001;                   // the 64x32 cells
+    static final float UPRIGHT_MIN_FEET = 29f * SCALE;                        // run frames' ink top is row 3 of 32
 
     enum Level { TOP, FLOOR }
     enum Act { IDLE, MOVE, CLIMB, STARTLE, HOP, CLAW, BAT, TAP, NAP, HISS, RUN }
@@ -277,7 +278,7 @@ final class NekoBrain {
                 break;
             case MOVE:
             case RUN: {
-                float v = level == Level.TOP ? CRAWL_V : RUN_V;
+                float v = level == Level.TOP && feetY() < UPRIGHT_MIN_FEET ? CRAWL_V : RUN_V;
                 float d = tx - x;
                 flip = d < 0f;
                 float s = Math.signum(d) * Math.min(Math.abs(d), v * dt);
@@ -388,7 +389,10 @@ final class NekoBrain {
                 return SLEEP1 + ((int) t & 1);
             case MOVE:
             case RUN:
-                if (level == Level.TOP) return ((int) (t * 4f) & 1) == 0 ? CRAWL_A : CRAWL_B;   // crawl, flip = left
+                // 2026-11-10 evening user: "move normally again if there is space": the upright run frames have ink
+                // 29 cells (58 px at 2x) above her feet -> upright wherever that stays on screen, crawl only where the
+                // ears would leave the top edge (on the ring top itself)
+                if (level == Level.TOP && feetY() < UPRIGHT_MIN_FEET) return ((int) (t * 4f) & 1) == 0 ? CRAWL_A : CRAWL_B;
                 return (flip ? RUN_L1 : RUN_R1) + ((int) (t * (act == Act.RUN ? 12f : 8f)) & 1);
             case CLIMB: {
                 int k = (int) (t * 6f) % 3;

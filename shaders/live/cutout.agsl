@@ -575,10 +575,17 @@ vec4 batteryLayer(vec2 p, float x0, float w, float baseY, float glitch) {
         float d = sdRBox(u, vec2(cx, 7.5), vec2(1.0, 5.0), 0.7);
         float lit = clamp(lvl - float(k), 0.0, 1.0);
         float a = mix(0.2, 1.0, lit);
-        if (iBatt.y > 0.5 && lvl - float(k) > 0.0 && lvl - float(k) < 1.0) a = mix(a, 1.0, 0.5 + 0.5 * sin(iTime * 4.0));
-        o = over(ink(d * s, col, a), o);
+        if (iBatt.y > 0.5) {                                         // charging: a soft light sweeps through the lit segments
+            float sweep = fract(iTime * 0.45) * 26.0 - 3.0;          // left -> right every ~2.2 s
+            float glow = exp(-pow((cx - sweep) / 2.2, 2.0));
+            a = min(1.0, a + glow * mix(0.25, 0.0, lit));
+            o = over(ink(d * s, mix(col, vec3(1.0), glow * lit * 0.55), a), o);
+        } else {
+            o = over(ink(d * s, col, a), o);
+        }
     }
-    return over(ink(shell * s, col, 0.95), o);
+    o = over(ink(shell * s, col, 0.95), o);
+    return o;
 }
 
 // tap: the exact number slides DOWN out of the rail line and hangs below the bar (clipped above the rail)

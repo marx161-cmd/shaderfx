@@ -803,3 +803,11 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 - 2026-11-10 evening user: "Awesome thx" on the crDroid icons (Aquarium / Nothing dots / FaintUI), then "align them
   right side as before we took over" -> HudState.layout right-aligns the group: clock ends at RIGHT_EDGE (1208), order
   unchanged (tank, down, up, battery, clock), never starts left of ring + EDGE_PAD. The rail still runs from the tank.
+- 2026-11-10 evening user: "the cat still moves only crouched, could it move normally again or is there not enough
+  space?" + "can the battery show it's charging, something subtle". (1) NekoBrain: upright run frames wherever her
+  feet are >= 58 px down (ink top row 3 of 32 at 2x stays on screen), crawl only above that (the ring top itself);
+  speed follows the pose. (2) Charging (FaintUI-style): a bolt knocked out of the segments (3 capsules after the
+  overlay's config_batterymeterBoltPath, with a dark gap) + a soft light sweeping left -> right through the
+  segments every ~2.2 s. Replaces the old "next segment breathes".
+- 2026-11-10 evening user: "just the sweep pls, no lightning" -> charging = ONLY the light sweep through the segments;
+  the knocked-out bolt is removed.
