@@ -167,6 +167,7 @@ public final class CutoutFx implements Choreographer.FrameCallback {
 
     /** Slow watcher: is the shader there? keep the canvas ring / bar neko in sync; idle loop. */
     private void watch() {
+        BehindCapture.poll(view);                  // lens source (scope.md 2026-11-10)
         RuntimeShader s = FILE.get();
         boolean ok = s != null && font.get() != null && neko.get() != null;
         if (ok != live) {
@@ -269,6 +270,12 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         }
         FILE.set("iResolution", view.getWidth(), view.getHeight());
         FILE.set("iIdle", framing ? 0f : 1f);
+        if (FILE.has("iBehind")) {                       // the lens: what is under the band, or the plain fill
+            android.graphics.BitmapShader bh = BehindCapture.shader();
+            s.setInputShader("iBehind", bh != null ? bh : BehindCapture.dummy());
+            FILE.set("iBehindOn", bh != null ? 1f : 0f);
+            FILE.set("iBehindSize", bh != null ? BehindCapture.width() : 1f, bh != null ? BehindCapture.height() : 1f);
+        }
 
         RectF b = ring != null ? ring.bounds() : null;
         if (b != null) FILE.set("iRing", b.centerX(), b.centerY(), b.width() * 0.5f, ring.strokePx());
