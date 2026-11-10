@@ -14,7 +14,7 @@ public class HudStateTest {
         int[] adv = new int[19];
         java.util.Arrays.fill(adv, 16);                 // 16 px per glyph at bar scale
         h.setAdvances(adv);
-        h.geometry(701f, 165f, 1250f);                  // ring right edge, rail y, right edge
+        h.geometry(701f, 63f, 1208f);                   // ring right edge, rail y, right edge (CutoutFx.RIGHT_EDGE)
     }
 
     @Test
@@ -27,21 +27,21 @@ public class HudStateTest {
         for (int i = 0; i + 1 < 5; i++) {
             assertTrue("object " + i + " overlaps " + (i + 1), x[i] + w[i] + HudState.GAP <= x[i + 1] + 0.01f);
         }
-        assertTrue("clock past the right edge", x[4] + w[4] <= 1250f + 0.01f);
+        assertTrue("clock past the right edge", x[4] + w[4] <= 1208f + 0.01f);
         assertEquals(HudState.TIX_W, w[4], 0.01f);
         assertEquals(HudState.BATT_W, w[3], 0.01f);
     }
 
     @Test
-    public void layout_wideValues_shrinkGap() {
+    public void layout_wideValues_sizeFixed_bunchedLeft() {
         int[] adv = new int[19];
         java.util.Arrays.fill(adv, 30);                 // real Storopia digits measure 28-30 px per 64 px cell
         h.setAdvances(adv);
         h.readouts(99f, 999_000_000, 999_000_000, 100, false, false, 0L);
         float[] x = h.objX(), w = h.objW();
-        assertTrue(x[4] + w[4] <= 1250f + 0.01f);
-        assertTrue(h.gap() >= HudState.GAP_MIN);
-        assertTrue(h.gap() < HudState.GAP);
+        assertEquals("one fixed size, never a fit rule", HudState.GLYPH_H, h.glyphH(), 0.01f);
+        assertEquals("objects stay bunched at the small gap", HudState.GAP, h.gap(), 0.01f);
+        assertTrue("clock inside the corner arc", x[4] + w[4] <= 1208f + 0.01f);
     }
 
     @Test

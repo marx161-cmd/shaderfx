@@ -59,7 +59,7 @@ uniform shader iShapes;        // cutout_shapes.png: SDF cells (tools/make_sdf_a
 uniform float2 iShapesSize;
 uniform float4 iRail;          // x0, x1, y (objects stand on it), slab alpha
 uniform float iObjX[5];        // ☭ temp, ⛧ down, flipped-⛧ up, battery, Tix clock
-uniform float iGlyphH;         // readout glyph height px (HudState: 46, shrinks only when wide values would not fit)
+uniform float iGlyphH;         // readout glyph height px (HudState.GLYPH_H, fixed 30 since 2026-11-10 12:40)
 uniform float iObjW[5];
 uniform float iObjTip[5];      // tip angle (deg), 0 = standing
 uniform float iObjGlitch[5];   // 0..1 scanline tear
@@ -403,12 +403,26 @@ float lensPresence(vec2 p) {
     float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
     return smoothstep(0.04, 0.22, y + 0.5 * sat);
 }
+// how much TEXTURE is under the band: luma spread over a 5x5 box of the 1/4 buffer (20 px on screen). A flat field
+// (a blue app, a bright flash) has nothing to complement -> every 12 px box picked the same colour = one solid green
+// bar (user 2026-11-10 12:50); the slab fades to a faint tint there and only the real mosaic gets full strength.
+float lensTexture(vec2 p) {
+    vec2 bq = p * iBehindSize / iResolution;
+    vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+    float lo = 1.0, hi = 0.0;
+    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+        float y = dot(iBehind.eval(bq + vec2(float(i), float(j))).rgb, Y);
+        lo = min(lo, y); hi = max(hi, y);
+    }
+    return smoothstep(0.04, 0.18, hi - lo);
+}
 vec4 lensLayer(vec2 p) {
     if (iRail.w <= 0.0 || p.x < iRail.x - 24.0 || p.x > iRail.y + 24.0 || p.y > iRail.z + 2.0) return vec4(0.0);
     float edge = smoothstep(iRail.x - 24.0, iRail.x, p.x) * (1.0 - smoothstep(iRail.y, iRail.y + 24.0, p.x));
     float a = iRail.w * edge;
     vec3 col = iBehindOn > 0.5 ? lensColor(p) : HUD_DARK;
     if (iBehindOn > 0.5) a *= lensPresence(p);                       // nothing under the band -> no slab (black app bg gave a solid green bar, 2026-11-10)
+    if (iBehindOn > 0.5) a *= mix(0.18, 1.0, lensTexture(p));        // flat colour under the band -> faint tint, not a solid bar (blue app, flashes; 2026-11-10 12:50)
     return vec4(col * a, a);
 }
 
@@ -496,7 +510,7 @@ vec4 holoString(int which, vec2 p, float x0, float w, float baseY, float h, floa
 // rule: FILLED part = solid with the emblem and the % digits cut out; DRAINED part = lines only; < 20 % red
 vec4 batteryLayer(vec2 p, float x0, float w, float baseY, float glitch) {
     // the body's inked box in the 64 px cell is x 3..60, y 18..45 (58 x 28): scale by WIDTH so the icon is w px wide
-    // (95 -> 46 px tall), standing on the rail. 2026-11-10: was a 34 px square -> drew 34 px wide.
+    // (62 -> 30 px tall since 2026-11-10 12:40; 95 -> 46 before), standing on the rail. Was a 34 px square -> drew 34 px wide.
     const vec2 BB0 = vec2(3.0, 18.0), BBS = vec2(58.0, 28.0);
     float hero = max(1.0, iBatt.w);
     float bw = w * hero, sc = bw / BBS.x, h = BBS.y * sc;
@@ -529,7 +543,7 @@ vec4 batteryLayer(vec2 p, float x0, float w, float baseY, float glitch) {
 }
 
 // -- the Tix clock: groups [3][9][6][9] as 3-high pip columns; lit count = the digit; batted pips roll along the rail --
-const float PIP_R = 5.0, PIP_PITCH = 14.0, GROUP_GAP = 10.0;
+const float PIP_R = 3.5, PIP_PITCH = 10.0, GROUP_GAP = 7.0;   // 2026-11-10 12:40 smaller: 111 x 30 (was 5 / 14 / 10 = 156 x 42); HudState.TIX_W must match
 float groupSize(int g) { return g == 0 ? 3.0 : (g == 1 ? 9.0 : (g == 2 ? 6.0 : 9.0)); }
 vec4 tixLayer(vec2 p, float x0, float baseY, float glitch) {
     float tick = floor(iTime * 24.0);

@@ -725,3 +725,18 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   NekoBrainTest reproduces it with the CutoutFx wiring (NekoBrain.clock / NekoBrain.rnd are injectable statics now,
   production = SystemClock / java.util.Random) and failed with the production exception before the fix; HudStateTest
   covers the guard. Installed 12:27, hooks loaded pid 29574.
+- 2026-11-10 12:40 user: "all of them are too big, we are shoving the clock out of the right side, the Pixel has cut
+  corners so I can't see the last row of the clock; put everything smaller together, always the smallest size (the
+  stuff changes size), reduce the space between them." Built (uncommitted, to be judged): ONE FIXED SIZE — GLYPH_H 30
+  (the old fit-rule floor), FIT RULE REMOVED (glyphH constant; gap only shrinks to GAP_MIN 8 if the rail would ever
+  overflow), battery 62x30 (BATT_W 62, was 95x46), Tix pips PIP_R 3.5 / PITCH 10 / GROUP_GAP 7 = 111x30 (TIX_W 111,
+  was 156x42), GAP 28 -> 14. RIGHT_EDGE 1268 -> 1208: the 157 px corner arc (centre 1123,157) leaves glass only up to
+  x 1216 at the objects' top (y 31), which is why the clock's right pips were cut. Live 12:32: objects end ~x 1100,
+  the rail line still runs to 1208. HudStateTest: layout_wideValues_sizeFixed_bunchedLeft replaces the shrink-gap test.
+- 2026-11-10 12:50 user (on the wallpaper, no screenshot possible with the lens on): "when something bright flashes
+  by, or I switch to an app that is blue, the entire background of the band goes full green and a bit pixeled."
+  CAUSE: the approved lens picks ONE palette colour per 12 px box (farthest from the content); over a FLAT field every
+  box picks the same colour -> one solid slab at alpha 0.85 (green = farthest from blue), and the 12 px boxes show at
+  its edges. The 09:50 presence gate only covers near-black. FIX (live, shader only): `lensTexture()` = luma spread
+  over a 5x5 box of the 1/4 buffer; slab alpha *= mix(0.18, 1.0, texture). Flat content -> faint tint; the wallpaper's
+  mosaic keeps full strength. Undo = drop the one `a *= mix(...)` line in lensLayer. User to judge.

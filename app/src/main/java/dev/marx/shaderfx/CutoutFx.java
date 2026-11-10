@@ -30,7 +30,7 @@ import android.view.WindowManager;
 public final class CutoutFx implements Choreographer.FrameCallback {
     static final ShaderFile FILE = new ShaderFile("cutout.agsl", "cutout.txt");
     public static final int BAND_H = 330;
-    static final float RIGHT_EDGE = 1268f;             // HUD rail end, 12 px off the screen edge (was 1250; 2026-11-10 room for bigger glyphs)
+    static final float RIGHT_EDGE = 1208f;             // HUD rail end inside the 157 px corner arc: at the objects' top (y 31) the glass ends at x 1216 (was 1268 -> clock clipped, user 2026-11-10 12:40)
     private static final int IDLE_FPS = 12;
     private static final int MAX_CHARS = 64;      // full filename, it scrolls (user 2026-11-09)
     private static CutoutFx instance;

@@ -10,9 +10,11 @@ import java.util.Random;
  */
 public final class HudState {
     public static final int OBJECTS = 5, TEMP = 0, DOWN = 1, UP = 2, BATTERY = 3, CLOCK = 4;
-    public static final float GAP = 28f, GAP_MIN = 12f, EDGE_PAD = 12f;   // 2026-11-10 pad 24 -> 12: room for bigger glyphs
-    public static final float GLYPH_H = 60f, ATLAS_CELL = 64f;   // 2026-11-10 user: 34 too small, clock right; the fit rule shrinks this to what the rail can hold
-    public static final float BATT_W = 95f, TIX_W = 156f;      // Tix: 9 pip columns * 14 + 3 gaps * 10 (was 190)
+    // 2026-11-10 12:40 user: "all too big, clock shoved out of the rounded corner, sizes keep changing": ONE fixed small size
+    // for everything (the old fit-rule floor), objects bunched left of the rail with a small gap, no fit rule any more.
+    public static final float GAP = 14f, GAP_MIN = 8f, EDGE_PAD = 12f;    // gap shrinks to GAP_MIN only if the rail would overflow
+    public static final float GLYPH_H = 30f, ATLAS_CELL = 64f;   // fixed (was 60 with a fit rule down to 30)
+    public static final float BATT_W = 62f, TIX_W = 111f;      // battery 62x30 (was 95x46); Tix 9 pip columns * 10 + 3 gaps * 7 = 111 (was 156), 30 tall
     public static final float TIP_DEG = 70f;
     public static final long TIP_MS = 400L, FALL_MS = 4000L, REPROJECT_MS = 600L, HERO_RISE_MS = 150L, HERO_MS = 3000L;
 
@@ -20,7 +22,7 @@ public final class HudState {
     private final Random rnd = new Random();
     private int[] adv = new int[19];
     private float ringRight, railY, rightEdge = 1250f, gap = GAP;
-    private float glyphH = GLYPH_H;              // shrinks below GLYPH_H only when wide values would not fit at GAP_MIN
+    private float glyphH = GLYPH_H;              // constant since 2026-11-10 12:40 (no fit rule)
     private final float[] objX = new float[OBJECTS], objW = new float[OBJECTS];
     private int[] tempCodes = new int[0], downCodes = new int[0], upCodes = new int[0], battCodes = new int[0];
     private float battLevel, battCharging, battHot;
@@ -74,11 +76,7 @@ public final class HudState {
 
     private void layout() {
         float start = ringRight + EDGE_PAD;
-        // fit rule: the three readouts scale down together (never below 30 px) when they would push the clock past the edge
-        float textAt1 = textW(Readouts.SYM_TEMP, tempCodes, GLYPH_H) + textW(Readouts.SYM_DOWN, downCodes, GLYPH_H)
-                + textW(Readouts.SYM_UP_FLIPPED, upCodes, GLYPH_H);
-        float roomForText = rightEdge - start - BATT_W - TIX_W - GAP_MIN * (OBJECTS - 1);
-        glyphH = textAt1 > roomForText && textAt1 > 0f ? Math.max(30f, GLYPH_H * roomForText / textAt1) : GLYPH_H;
+        glyphH = GLYPH_H;                        // one fixed size: the user does not want the readouts to change size
         objW[TEMP] = textW(Readouts.SYM_TEMP, tempCodes, glyphH);
         objW[DOWN] = textW(Readouts.SYM_DOWN, downCodes, glyphH);
         objW[UP] = textW(Readouts.SYM_UP_FLIPPED, upCodes, glyphH);
