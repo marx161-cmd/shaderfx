@@ -679,3 +679,30 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 - 2026-11-10 01:07 CORRECTION (user: "Temp. Not battery lol"): `☭32` is the TEMPERATURE readout (degrees C). So:
   ring -> `☭32` temp · `⛧5.2` download MB/s · flipped-⛧ `0.1` upload MB/s · BATTERY = the user's drawn icon (cut-out %,
   drain/line rule, neko sleeps on it while charging) · TIX CLOCK far right. No pills anywhere. Spec v1 = FINAL.
+
+## 2026-11-10 09:20-09:40 — HUD v1 FIRST PHONE PASS (installed; the 01:51 build had never been installed)
+- Context: the user's "status bar back working" = the 01:51 `hud-v1` build was built but not installed (I had asked for
+  the go and the session ended). Installed 09:21 (module 073ab4a line of commits), one SystemUI restart per install.
+- BUG 1 (compile): AGSL = strict ES2 -> `index expression must be constant`. Array indices must be literals or the
+  counter of an ES2 for-loop, never a function parameter or a running counter. Fixed: `codeAt` unrolled, Tix drawn
+  as ONE loop over 27 pips (group/column derived from the pip), `tipTransform(p, x, w, tip)` takes values. While the
+  shader failed, the OLD cutout program kept drawing (reload-failed-keeps-old-program rule).
+- BUG 2 (battery size): the 64-cell was mapped to a 34 px SQUARE, so the horizontal icon came out 34 px wide. Now
+  scaled by its inked box (cell x 3..60, y 18..45 = 58x28): BATT_W 95 -> 46 px tall; % digits sized to the cavity.
+- BUG 3 (string width): atlas glyphs were CENTRED in their cells, so every glyph drew 10-14 px right of the advance
+  layout -> the upload readout's last digit hid under the battery. make_sdf_atlas.py now left-aligns the ink at a
+  6 % bearing ON A BASELINE (0.875 of the cell; '0' = 0.70 cell tall); metrics row G = ink centre (flipV pivot).
+  Shader GLYPH_BASE 0.875: glyphs stand on the rail instead of floating. Battery cells unchanged (verified identical).
+- USER VERDICT 09:27 on the first live look: "clock has the right size, the rest is definitely too small and
+  everything is too low." Changes: rail/floor = ringY + r/2 (~126 px, was ring bottom + 2 = 153); GLYPH_H 60 with a
+  FIT RULE (the three readouts shrink together, never below 30 px, only when the clock would pass the right edge);
+  room freed for that: EDGE_PAD 24 -> 12, TIX_W 190 -> 156 (its real pip width), RIGHT_EDGE 1250 -> 1268.
+  Result: digit ink ~30 px, all three readouts fully visible, battery 95x46 standing on the rail. The rail's width is
+  the hard limit: bigger digits only by shrinking battery/clock.
+- Checked on the phone (lens off, hud_debug.txt): 23:45 on the Tix clock, temp 32, 5.2 / 0.1 MB/s, battery 64
+  (digits cut out), 100 (solid), 12 (red, lines only), `tip 1` (download readout lies at 70 deg glitching), `hero`.
+  Live: ☭36 (battery temp), 76 %, clock 09:37 correct; `dumpsys battery set ac 1` -> neko walked to the battery and
+  lay on it (back lane); lens ON: 10 Hz, avg 15 ms, max 27 ms, fail 0, buf 320x82. Lens left ON (user 00:52).
+- OPEN / unjudged: hero grows to the RIGHT over the clock for its 3 s (grow about the centre or up only?); after
+  `dumpsys battery reset` she was asleep by the ring 2 s later (startle not seen, one frame only); 30 Hz music lens
+  not tested; the debug digits in the 12 % state are small (cavity-bound); README/docs entry below.
