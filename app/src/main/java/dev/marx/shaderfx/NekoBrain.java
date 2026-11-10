@@ -15,6 +15,13 @@ import android.os.SystemClock;
  *  - She wanders on her own; a notification startles her and sends her up; a new download sends her down
  *    to sit by the ring; a finish = a happy hop; hot battery = she goes up and claws the pill.
  * Drawn at SCALE (user: "a tad bigger") with her feet at (x, y); the sheet is the oneko atlas (32 px cells).
+ *
+ * HUD v1 (scope.md 2026-11-10): the FLOOR is now the RAIL right of the ring (the left stub is gone, that side
+ * belongs to the island pill / PiP); the ladder is the ring's right side; the upper path stays the ring top +
+ * the bar row to the right. On the rail she has two LANES (behind / in front of the hologram objects) and
+ * is WILD: every 20-60 s she bats an object (it tips over), taps them in passing (glitch), hisses at a net
+ * spike, sleeps on the battery while it charges, and RUNS to wherever the user taps the band; a tipped object
+ * under her arrival is set upright. The events reach HudState through the Listener.
  */
 final class NekoBrain {
     static final float SCALE = 2.0f;
@@ -28,7 +35,25 @@ final class NekoBrain {
     private static final int CRAWL_A = 1000, CRAWL_B = 1001;                   // the 64x32 cells
 
     enum Level { TOP, FLOOR }
-    enum Act { IDLE, MOVE, CLIMB, STARTLE, HOP, CLAW }
+    enum Act { IDLE, MOVE, CLIMB, STARTLE, HOP, CLAW, BAT, TAP, NAP, HISS, RUN }
+    enum Lane { BACK, FRONT }
+
+    interface Listener {
+        void bat(int obj);
+        void tap(int obj);
+        void fixed(int obj);
+        void batPip();
+    }
+
+    static final long MISCHIEF_MIN_MS = 20_000L, MISCHIEF_MAX_MS = 60_000L;
+    private static final int OBJECTS = 5, OBJ_BATTERY = 3, OBJ_CLOCK = 4, OBJ_NET = 1;
+    private Listener listener;
+    Lane lane = Lane.FRONT;
+    private final float[] objX = new float[OBJECTS], objW = new float[OBJECTS], objTipped = new float[OBJECTS];
+    private boolean haveObjects, charging;
+    private int target = -1;                 // object of the current BAT / TAP / NAP / fix
+    private float lastX;                     // for lane swaps at object gaps
+    private long nextMischief;
 
     Level level = Level.TOP;
     Act act = Act.IDLE;
@@ -79,15 +104,60 @@ final class NekoBrain {
         return bridgeY();
     }
     float floorY() { return ringY + ringR + 2f; }                      // user: "a few pixels" up (was +10)
-    float floorX1() { return ladderX(); }
-    float floorX0() { return ladderX() - FLOOR_W; }
+    /** the rail: from the ladder (ring's right side) to the right edge of the last object */
+    float floorX0() { return ladderX(); }
+    float floorX1() { return haveObjects ? objX[OBJECTS - 1] + objW[OBJECTS - 1] - 0.5f * CELL * SCALE : ladderX() + FLOOR_W; }
     float bridgeX0() { return ringX + bridgeJoinDx(); }
-    float bridgeX1() { return pillX > 0f ? pillX - 4f : (gap1 > gap0 ? gap1 - 20f : ringX + 300f); }
-    float ladderX() { return ringX - ringR - 0.5f * CELL * SCALE + 10f; } // her right side on the ring's left edge
+    float bridgeX1() { return haveObjects ? floorX1() : (gap1 > gap0 ? gap1 - 20f : ringX + 300f); }
+    float ladderX() { return ringX + ringR + 0.5f * CELL * SCALE - 10f; } // her left side on the ring's right edge
 
     /** True while she moves (the surface then renders at full frame rate). */
     boolean busy() {
         return act != Act.IDLE || now() - idleAt < 1200;
+    }
+
+    void setListener(Listener l) { listener = l; }
+
+    /** The five rail objects (HudState): x, width, 1 = knocked over. Called every frame. */
+    void objects(float[] xs, float[] ws, float[] tipped) {
+        System.arraycopy(xs, 0, objX, 0, OBJECTS);
+        System.arraycopy(ws, 0, objW, 0, OBJECTS);
+        System.arraycopy(tipped, 0, objTipped, 0, OBJECTS);
+        haveObjects = true;
+    }
+
+    Lane lane() { return lane; }
+    boolean napping() { return act == Act.NAP; }
+    float napX() { return objX[OBJ_BATTERY] + 0.5f * objW[OBJ_BATTERY]; }
+
+    void onCharging(boolean on) {
+        if (on == charging) return;
+        charging = on;
+        if (on) { if (act != Act.CLIMB && !hot) goNap(); }
+        else if (act == Act.NAP) startle(this::idle);
+    }
+
+    void onNetSpike() {
+        if (act == Act.IDLE || act == Act.MOVE) {
+            if (level == Level.FLOOR) { target = OBJ_NET; act = Act.HISS; actAt = now(); flip = x > objX[OBJ_NET]; after = () -> moveTo(x + (flip ? 30f : -30f), this::idle); }
+        }
+    }
+
+    void onHour() {
+        if (level == Level.FLOOR && (act == Act.IDLE || act == Act.MOVE) && haveObjects) goBat(OBJ_CLOCK);
+    }
+
+    /** The user tapped the band at screen x: she runs there; a tipped object under the spot gets fixed. */
+    void onTap(float px) {
+        if (act == Act.CLIMB) return;
+        if (act == Act.NAP) { act = Act.IDLE; idleAt = now(); }
+        float tx = Math.max(floorX0(), Math.min(floorX1(), px));
+        int hit = -1;
+        for (int i = 0; i < OBJECTS; i++) if (objTipped[i] > 0.5f && px >= objX[i] - 16f && px <= objX[i] + objW[i] + 16f) hit = i;
+        final int fixObj = hit;
+        Runnable arrive = () -> { if (fixObj >= 0 && listener != null) listener.fixed(fixObj); idle(); };
+        if (level == Level.TOP) { after = () -> run(tx, arrive); goLevel(Level.FLOOR); }
+        else run(tx, arrive);
     }
 
     // ---- events ----
@@ -164,11 +234,34 @@ final class NekoBrain {
         after = then;
     }
 
+    private void run(float target, Runnable then) {
+        tx = target;
+        act = Act.RUN;
+        actAt = now();
+        after = then;
+    }
+
+    /** walk up to an object and swipe at it; the clock loses a pip, anything else tips over */
+    private void goBat(int obj) {
+        if (!haveObjects) { idle(); return; }
+        if (level != Level.FLOOR) { after = () -> goBat(obj); goLevel(Level.FLOOR); return; }
+        target = obj;
+        float side = x < objX[obj] ? objX[obj] - 0.5f * CELL * SCALE + 6f : objX[obj] + objW[obj] + 0.5f * CELL * SCALE - 6f;
+        moveTo(side, () -> { act = Act.BAT; actAt = now(); flip = x > objX[obj]; after = this::idle; });
+    }
+
+    private void goNap() {
+        if (!haveObjects) { idle(); return; }
+        if (level != Level.FLOOR) { after = this::goNap; goLevel(Level.FLOOR); return; }
+        moveTo(napX(), () -> { act = Act.NAP; actAt = now(); after = null; });
+    }
+
     private void idle() {
         act = Act.IDLE;
         idleAt = now();
         after = null;
         nextChoice = idleAt + 8_000 + (long) (Math.random() * 22_000);
+        if (nextMischief == 0L) nextMischief = idleAt + MISCHIEF_MIN_MS + (long) (Math.random() * (MISCHIEF_MAX_MS - MISCHIEF_MIN_MS));
     }
 
     // ---- per frame ----
@@ -178,15 +271,34 @@ final class NekoBrain {
             case STARTLE:
                 if (n - actAt > 350) finish();
                 break;
-            case MOVE: {
+            case MOVE:
+            case RUN: {
                 float v = level == Level.TOP ? CRAWL_V : RUN_V;
                 float d = tx - x;
                 flip = d < 0f;
                 float s = Math.signum(d) * Math.min(Math.abs(d), v * dt);
+                float before = x;
                 x += s;
+                if (level == Level.FLOOR && haveObjects) laneSwaps(before, x);
                 if (Math.abs(tx - x) < 0.5f) { x = tx; finish(); }
                 break;
             }
+            case BAT:
+                if (n - actAt > 350) {
+                    if (listener != null) { if (target == OBJ_CLOCK) listener.batPip(); else listener.bat(target); }
+                    target = -1;
+                    finish();
+                }
+                break;
+            case TAP:
+                if (n - actAt > 300) { if (listener != null && target >= 0) listener.tap(target); target = -1; finish(); }
+                break;
+            case HISS:
+                if (n - actAt > 500) finish();
+                break;
+            case NAP:
+                if (!charging) finish();                                    // woken by onCharging(false)
+                break;
             case CLIMB: {
                 float h = Math.max(1f, floorY() - topY());
                 climbU += (climbUp ? 1f : -1f) * CLIMB_V * dt / h;
@@ -202,6 +314,11 @@ final class NekoBrain {
                 if (!hot && n - actAt > 3200) finish();                    // a scratch session; hot = keeps clawing
                 break;
             case IDLE:
+                if (haveObjects && nextMischief > 0L && n >= nextMischief && !hot && !charging && act == Act.IDLE) {
+                    nextMischief = n + MISCHIEF_MIN_MS + (long) (Math.random() * (MISCHIEF_MAX_MS - MISCHIEF_MIN_MS));
+                    goBat((int) (Math.random() * OBJECTS));
+                    break;
+                }
                 if (n >= nextChoice && !hot) {
                     double r = Math.random();
                     if (dlWatch && level == Level.FLOOR) { idle(); break; }       // keeps watching
@@ -218,6 +335,17 @@ final class NekoBrain {
         }
     }
 
+    /** crossing an object's left gap swaps the lane; passing an object may earn it a paw tap (30 %) */
+    private void laneSwaps(float x0, float x1) {
+        for (int i = 0; i < OBJECTS; i++) {
+            float edge = objX[i] - 8f;
+            if ((x0 < edge && x1 >= edge) || (x0 > edge && x1 <= edge)) {
+                lane = lane == Lane.BACK ? Lane.FRONT : Lane.BACK;
+                if (act == Act.MOVE && Math.random() < 0.3 && listener != null) { target = i; act = Act.TAP; actAt = now(); Runnable cont = after; after = () -> moveTo(tx, cont); }
+            }
+        }
+    }
+
     private void finish() {
         Runnable a = after;
         after = null;
@@ -228,6 +356,7 @@ final class NekoBrain {
     float feetY() {
         if (act == Act.CLIMB) return floorY() + (topY() - floorY()) * climbU;
         float y = level == Level.TOP ? upperY(x) : floorY();
+        if (act == Act.NAP) y -= 34f - 6f;                                   // on top of the battery (34 px tall, sags 6)
         if (act == Act.HOP) y -= (float) Math.sin(Math.PI * Math.min(1f, (now() - actAt) / 700f)) * 40f;
         return y;
     }
@@ -246,10 +375,17 @@ final class NekoBrain {
         switch (act) {
             case STARTLE:
             case HOP:
+            case HISS:
                 return AWAKE;
+            case BAT:
+            case TAP:
+                return SCRATCH1 + ((int) (t * 8f) & 1);
+            case NAP:
+                return SLEEP1 + ((int) t & 1);
             case MOVE:
+            case RUN:
                 if (level == Level.TOP) return ((int) (t * 4f) & 1) == 0 ? CRAWL_A : CRAWL_B;   // crawl, flip = left
-                return (flip ? RUN_L1 : RUN_R1) + ((int) (t * 8f) & 1);
+                return (flip ? RUN_L1 : RUN_R1) + ((int) (t * (act == Act.RUN ? 12f : 8f)) & 1);
             case CLIMB: {
                 int k = (int) (t * 6f) % 3;
                 return k == 0 ? CLIMB1 : (k == 1 ? CLIMB2 : CLIMB3);
