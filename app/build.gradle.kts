@@ -34,4 +34,5 @@ android {
 dependencies {
     // Legacy Xposed API (same jar as the four modules this one replaces).
     compileOnly(files("libs/api-82.jar"))
+    testImplementation("junit:junit:4.13.2")
 }
