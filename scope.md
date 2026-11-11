@@ -818,3 +818,20 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 - DECIDED (user): a bat SCRAMBLES which pips of one group are lit — same count, new positions; nothing leaves the clock,
   so it always reads the true time. TixClock.scramble(g, rnd); bat/recollect/hourly/roll removed; iTixOff stays
   (always 0) so cutout.agsl is unchanged. Verified on the phone 19:03 = 1 9 0 3.
+
+## 2026-11-11 19:20 — ONE NEKO: lives on the rail, climbs down to chase text cursors (DISCUSSED, not built)
+- User idea: unite the Termux neko and the status-bar neko into ONE cat that lives up in the band but comes down to
+  chase text cursors anywhere.
+- DECIDED (user): cursor source = the KEYBOARD only (SpectreBoard). The IME gets the cursor's screen position in any
+  text field via InputMethodService.onUpdateCursorAnchorInfo (requestCursorUpdates) and passes it to shaderfx.
+  No accessibility service, no separate Termux -> shaderfx channel.
+- Catch found: Termux's TerminalView never sends CursorAnchorInfo, so the keyboard cannot see the Termux cursor.
+  Proposed step 2: add the standard requestCursorUpdates/updateCursorAnchorInfo to the Termux fork (~20 lines,
+  TerminalView.java) so Termux is just another app to the keyboard.
+- Proposed shape (awaiting user OK): brain = NekoBrain in shaderfx (SystemUI); when she leaves the band she gets a
+  small cat-sized overlay window that follows her (not a full-screen layer); climbs down when a cursor appears, sits
+  beside/above it (not on the text), chases moves, sleeps on idle, climbs back up when the keyboard closes.
+  Termux's own drawn neko (TerminalPets) retires; Caza + MicroBot stay in Termux. Off the band she is not tappable
+  (touches pass through).
+- Open: transport SpectreBoard -> SystemUI (broadcast vs file vs socket), climb animation path, what she does on
+  fast typing.
