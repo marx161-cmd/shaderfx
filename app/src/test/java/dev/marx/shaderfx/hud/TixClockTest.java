@@ -48,37 +48,28 @@ public class TixClockTest {
     }
 
     @Test
-    public void bat_rollsOutAndUnlights() {
+    public void scramble_keepsCount_changesPositions() {
         TixClock c = new TixClock();
-        c.setTime(23, 45);
-        int p = firstLit(c, 3);
-        c.bat(p, 0L);
-        assertFalse(c.lit(p));
-        float mid = c.offsetPack(500L)[p];
-        assertTrue("mid offset " + mid, mid > 0.3f && mid < 0.7f);
-        assertEquals(1f, c.offsetPack(1000L)[p], 1e-6f);
-        assertEquals(4, litCounts(c)[3]);
+        c.setTime(18, 56);
+        java.util.Random r = new java.util.Random(7);
+        for (int g = 0; g < 4; g++) {
+            float[] before = c.litPack();
+            c.scramble(g, r);
+            assertArrayEquals(new int[]{1, 8, 5, 6}, litCounts(c));
+            boolean moved = false;
+            for (int i = 0; i < 27; i++) if (before[i] != c.litPack()[i]) moved = true;
+            assertTrue("group " + g + " moved", moved);
+        }
+        for (float o : c.offsetPack(1000L)) assertEquals(0f, o, 0f);
     }
 
     @Test
-    public void recollect_restoresDigit() {
+    public void scrambled_thenMinuteTick_stillReadsTime() {
         TixClock c = new TixClock();
-        c.setTime(23, 45);
-        int p = firstLit(c, 3);
-        c.bat(p, 0L);
-        c.recollect(3, 2000L);
-        assertEquals(5, litCounts(c)[3]);
-        assertEquals(0f, c.offsetPack(2000L)[p], 1e-6f);
-    }
-
-    @Test
-    public void hourly_recollectsAll() {
-        TixClock c = new TixClock();
-        c.setTime(23, 45);
-        c.bat(firstLit(c, 1), 0L);
-        c.bat(firstLit(c, 3), 0L);
-        assertArrayEquals(new int[]{2, 2, 4, 4}, litCounts(c));
-        c.hourly(5000L);
-        assertArrayEquals(new int[]{2, 3, 4, 5}, litCounts(c));
+        c.setTime(18, 59);
+        java.util.Random r = new java.util.Random(3);
+        for (int k = 0; k < 50; k++) c.scramble(r.nextInt(4), r);
+        c.setTime(19, 0);
+        assertArrayEquals(new int[]{1, 9, 0, 0}, litCounts(c));
     }
 }

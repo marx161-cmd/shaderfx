@@ -811,3 +811,10 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   segments every ~2.2 s. Replaces the old "next segment breathes".
 - 2026-11-10 evening user: "just the sweep pls, no lightning" -> charging = ONLY the light sweep through the segments;
   the knocked-out bolt is removed.
+
+## 2026-11-11 19:05 — Tix bat rule FIXED (implementation had drifted from the 11-10 01:00 decision)
+- User 18:56: clock read wrong. Cause: the build made neko's bat ROLL pips off onto the rail (unlit until the hour /
+  next bat on that group); a wild cat emptied groups -> 18:59 read "0 4 4 9". That was never the plan.
+- DECIDED (user): a bat SCRAMBLES which pips of one group are lit — same count, new positions; nothing leaves the clock,
+  so it always reads the true time. TixClock.scramble(g, rnd); bat/recollect/hourly/roll removed; iTixOff stays
+  (always 0) so cutout.agsl is unchanged. Verified on the phone 19:03 = 1 9 0 3.

@@ -115,7 +115,6 @@ public final class HudState {
     }
 
     public void time(int h, int m, long nowMs) {
-        if (hour >= 0 && h != hour) tix.hourly(nowMs);
         hour = h;
         tix.setTime(h, m);
     }
@@ -178,20 +177,11 @@ public final class HudState {
         heroAt = nowMs;
     }
 
-    public void batPip(long nowMs) {
-        int g = rnd.nextInt(4), tries = 0;
-        while (tries++ < 8) {
-            int start = 0;
-            for (int i = 0; i < g; i++) start += TixClock.GROUP_SIZES[i];
-            for (int p = start; p < start + TixClock.GROUP_SIZES[g]; p++) {
-                if (tix.lit(p)) { tix.bat(p, nowMs); return; }
-            }
-            g = (g + 1) % 4;
+    public void batPip(long nowMs) {                                // the cat scrambles one group (same digit)
+        int g = rnd.nextInt(4);
+        for (int tries = 0; tries < 4; tries++, g = (g + 1) % 4) {
+            if (tix.scramblable(g)) { tix.scramble(g, rnd); return; }
         }
-    }
-
-    public void recollectHour(long nowMs) {
-        tix.hourly(nowMs);
     }
 
     private static float smooth(float u) {

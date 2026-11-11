@@ -117,17 +117,12 @@ public class HudStateTest {
     }
 
     @Test
-    public void hourChange_recollects() {
-        h.time(10, 59, 0L);
-        h.batPip(0L);
-        float[] lit = h.tixLit();
+    public void batPip_scramblesButClockStillReadsTime() {
+        h.time(18, 56, 0L);
+        for (int k = 0; k < 40; k++) h.batPip(k * 1000L);
         int n = 0;
-        for (float v : lit) n += v > 0.5f ? 1 : 0;
-        assertEquals(1 + 0 + 5 + 9 - 1, n);                         // 10:59 = 1+0+5+9 lit, minus the batted one
-        h.time(11, 0, 60_000L);
-        n = 0;
         for (float v : h.tixLit()) n += v > 0.5f ? 1 : 0;
-        assertEquals(1 + 1 + 0 + 0, n);                              // 11:00, all recollected
+        assertEquals(1 + 8 + 5 + 6, n);
         for (float o : h.tixOffset(60_000L)) assertEquals(0f, o, 0.01f);
     }
 
