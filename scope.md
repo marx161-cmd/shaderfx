@@ -856,3 +856,14 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   shader mirrors on flip = double flip. Now always RUN_R1 (right-facing, verified on the sheet) + mirror.
 - Not yet: Termux caret (step 2), climb/fall animation polish (step 3). Known: crDroid logs a requestLayout stack
   trace per follower move (debug log spam during jumps only).
+
+## 2026-11-11 19:55 — LEDGES: she hops down the screen's own edges (DECIDED, user "yes pls")
+- User: descent a tad slower + use steps the screen offers (top side of text etc).
+- What the overlay knows today: bar geometry, dark intensity, the caret (SpectreBoard). Nothing about content.
+- DECIDED: an AccessibilityService INSIDE the shaderfx app (no new app), enabled over adb/root. It reads node bounds
+  (no text) ONCE per trip, on request from SystemUI (broadcast request -> reply with ledge list), never continuously.
+  Ledge = top edge of a visible element (text line, button, image, row), filtered (no full-screen containers, not
+  in the band, min width).
+- Path: from the rail, hop ledge to ledge toward the caret (a hop ~ a third to half a screen, a short perch on
+  each), last hop next to the caret; home = same upward. No ledges -> one slower jump (fallback).
+- Slower: hops 0.5-0.9 s + ~0.3 s perch; a full descent ~2-4 s.
