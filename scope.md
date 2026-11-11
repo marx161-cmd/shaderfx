@@ -880,3 +880,6 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 - Live (Vodafone thread, recorded): down = band -> date line -> bubble text lines -> caret, ~3 s. Home = ledge hops
   up after the 1.5 s wait, ~5-6 s total; arrived on the ring. Known: after BACK the layout shifts and she sits at the
   old caret spot (now inside a bubble) for the 1.5 s wait.
+
+## 2026-11-11 20:15 — LEDGES APPROVED
+- User: "Thats perfect lol ... she just casually hopping down from the status bar is adorable af". Speeds stay as built.
