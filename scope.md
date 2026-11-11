@@ -867,3 +867,16 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 - Path: from the rail, hop ledge to ledge toward the caret (a hop ~ a third to half a screen, a short perch on
   each), last hop next to the caret; home = same upward. No ledges -> one slower jump (fallback).
 - Slower: hops 0.5-0.9 s + ~0.3 s perch; a full descent ~2-4 s.
+
+## 2026-11-11 20:05 — LEDGES BUILT + live-tested
+- LedgeService (AccessibilityService in the shaderfx app, res/xml/ledge_service.xml): on broadcast
+  dev.marx.shaderfx.LEDGES_REQUEST walks TYPE_APPLICATION windows (<=1500 nodes), replies dev.marx.shaderfx.LEDGES
+  (x0,x1,y triples; visible, w>=70, top>=180, no full-screen containers, near-duplicates merged). Enabled via
+  `settings put secure enabled_accessibility_services` (APPENDED to texttoolspro + AppManager entries).
+- CutoutFx: caret arrives while she is home -> request ledges, set off on reply or after 300 ms; caret gone ->
+  ledges re-requested after 1 s for the way home.
+- NekoBrain.plan(): greedy stops ~HOP_STEP 520 px apart drifting toward the goal x (min drop 140, reach 380 + 0.3*dy),
+  Act.PERCH 320 ms (sit pose) on each; hops 480-1500 ms. A notification on a perch startles, then she continues.
+- Live (Vodafone thread, recorded): down = band -> date line -> bubble text lines -> caret, ~3 s. Home = ledge hops
+  up after the 1.5 s wait, ~5-6 s total; arrived on the ring. Known: after BACK the layout shifts and she sits at the
+  old caret spot (now inside a bubble) for the 1.5 s wait.

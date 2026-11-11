@@ -67,6 +67,27 @@ public final class CutoutFx implements Choreographer.FrameCallback {
     private static final NekoBrain cat = new NekoBrain();
     static final String ACTION_CURSOR = "dev.marx.shaderfx.NEKO_CURSOR";
     private NekoFollower follower;
+    private float[] pendingCursor;
+    private long ledgeId;
+    private final Runnable ledgeTimeout = this::releaseCursor;
+
+    private void requestLedges() {
+        ledgeId = SystemClock.elapsedRealtime();
+        try {
+            ctx.sendBroadcast(new android.content.Intent(LedgeService.ACTION_REQUEST)
+                    .setPackage("dev.marx.shaderfx").putExtra("id", ledgeId));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** ledges arrived (or 300 ms passed): she sets off toward the pending cursor */
+    private void releaseCursor() {
+        main.removeCallbacks(ledgeTimeout);
+        float[] p = pendingCursor;
+        pendingCursor = null;
+        if (p != null) cat.onCursor(p[0], p[1], p[2]);
+        startFrames();
+    }
     // ---- HUD v1 (scope.md 2026-11-10) ----
     private final HudState hud = new HudState();
     private final Sprite shapes = new Sprite("cutout_shapes.png", true);
@@ -197,13 +218,28 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         c.getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
             @Override public void onReceive(Context cc, android.content.Intent in) {
                 if (in.getBooleanExtra("on", false)) {
-                    cat.onCursor(in.getFloatExtra("x", 0f), in.getFloatExtra("top", 0f), in.getFloatExtra("bottom", 0f));
+                    float x = in.getFloatExtra("x", 0f), top = in.getFloatExtra("top", 0f), bottom = in.getFloatExtra("bottom", 0f);
+                    if (cat.away()) { cat.onCursor(x, top, bottom); startFrames(); return; }
+                    // leaving the band: fetch the screen's ledges first (LedgeService), at most 300 ms
+                    pendingCursor = new float[]{x, top, bottom};
+                    requestLedges();
+                    main.removeCallbacks(ledgeTimeout);
+                    main.postDelayed(ledgeTimeout, 300);
                 } else {
+                    pendingCursor = null;
                     cat.onCursorGone();
+                    main.postDelayed(CutoutFx.this::requestLedges, 1000);   // fresh ledges for the way home
+                    startFrames();
                 }
-                startFrames();
             }
         }, cf, Context.RECEIVER_EXPORTED);
+        c.getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context cc, android.content.Intent in) {
+                if (in.getLongExtra("id", -1L) != ledgeId) return;
+                cat.setLedges(in.getFloatArrayExtra("ledges"));
+                releaseCursor();
+            }
+        }, new android.content.IntentFilter(LedgeService.ACTION_REPLY), Context.RECEIVER_EXPORTED);
         net = new NetSpeed(main, () -> main.post(() -> { cat.onNetSpike(); startFrames(); }));
         main.post(this::watch);
     }

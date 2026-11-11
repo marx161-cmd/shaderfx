@@ -86,4 +86,38 @@ public class NekoBrainTest {
         assertFalse(cat.away());
         assertEquals(63f, cat.feetY(), 0.01f);
     }
+
+    @Test
+    public void ledges_pathHopsDownViaLedges_perchesThenLandsByCursor() {
+        toFloor();
+        // text lines every 60 px from y 300 to 2400, full width
+        float[] l = new float[36 * 3];
+        for (int k = 0; k < 36; k++) { l[k * 3] = 40f; l[k * 3 + 1] = 1200f; l[k * 3 + 2] = 300f + 60f * k; }
+        cat.setLedges(l);
+        java.util.List<float[]> p = cat.plan(300f, 63f, 600f, 2500f);
+        assertTrue("several stops, got " + p.size(), p.size() >= 3);
+        float prevY = 63f;
+        for (float[] q : p) {
+            assertTrue("each stop lower", q[1] > prevY + NekoBrain.MIN_DROP - 0.01f);
+            assertTrue("hop ~ step", q[1] - prevY < NekoBrain.HOP_STEP + 80f);
+            prevY = q[1];
+        }
+        cat.onCursor(600f, 2450f, 2500f);
+        frames(1);
+        assertEquals(NekoBrain.Act.JUMP, cat.act);
+        int perches = 0;
+        NekoBrain.Act last = cat.act;
+        for (int i = 0; i < 200 && !(cat.level == NekoBrain.Level.CURSOR && cat.act == NekoBrain.Act.IDLE); i++) {
+            frames(1);
+            if (cat.act == NekoBrain.Act.PERCH && last != NekoBrain.Act.PERCH) perches++;
+            last = cat.act;
+        }
+        assertEquals(p.size(), perches);
+        assertEquals(2500f, cat.feetY(), 0.01f);
+    }
+
+    @Test
+    public void ledges_noLedges_singleJump() {
+        assertTrue(cat.plan(300f, 63f, 600f, 2500f).isEmpty());
+    }
 }

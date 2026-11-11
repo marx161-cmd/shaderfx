@@ -6,6 +6,17 @@
             android:name=".CheckActivity"
             android:exported="true"
             android:label="ShaderFX check" />
+        <!-- neko ledges (scope.md 2026-11-11): element bounds for her hops, read once per trip on SystemUI's request -->
+        <service
+            android:name=".LedgeService"
+            android:exported="true"
+            android:label="ShaderFX neko ledges"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/ledge_service" />
+        </service>
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription"
             android:value="All live phone shaders in one place: QS shade, media + notification cards, charging + unlock ripple, back arrow, screen-off fade" />

@@ -1,1 +1,2 @@
-<resources><string name="app_name">ShaderFX</string></resources>
+<resources><string name="app_name">ShaderFX</string>
+<string name="ledge_desc">Lets the status-bar cat find ledges (the top edges of on-screen elements) to hop down to the text cursor. Reads element positions only, never text, once per trip.</string></resources>

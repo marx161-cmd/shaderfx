@@ -36,7 +36,7 @@ final class NekoBrain {
     static final float UPRIGHT_MIN_FEET = 29f * SCALE;                        // run frames' ink top is row 3 of 32
 
     enum Level { TOP, FLOOR, CURSOR }   // CURSOR = down on the screen next to a text cursor (scope.md 2026-11-11)
-    enum Act { IDLE, MOVE, CLIMB, STARTLE, HOP, CLAW, BAT, TAP, NAP, HISS, RUN, JUMP }
+    enum Act { IDLE, MOVE, CLIMB, STARTLE, HOP, CLAW, BAT, TAP, NAP, HISS, RUN, JUMP, PERCH }
     enum Lane { BACK, FRONT }
 
     interface Listener {
@@ -77,6 +77,59 @@ final class NekoBrain {
     private float curX, curTop, curBottom;
     private long cursorGoneAt = -1L;
     static final long CURSOR_GONE_MS = 1500L;      // field switches / keyboard flicker: wait before going home
+    // ledges (scope.md 2026-11-11 19:55): top edges of on-screen elements (LedgeService), x0,x1,y triples
+    private float[] ledges = new float[0];
+    private final java.util.ArrayDeque<float[]> hops = new java.util.ArrayDeque<>();
+    private Level pathTo;
+    static final float HOP_STEP = 520f, HOP_REACH = 380f, MIN_DROP = 140f;
+    static final long PERCH_MS = 320L;
+
+    void setLedges(float[] v) { ledges = v != null ? v : new float[0]; }
+
+    /** Ledge stops from (sx, sy) toward (gx, gy), goal excluded: each hop ~HOP_STEP, drifting toward the goal x. */
+    java.util.List<float[]> plan(float sx, float sy, float gx, float gy) {
+        java.util.List<float[]> pts = new java.util.ArrayList<>();
+        float half = 0.5f * CELL * SCALE;
+        float px = sx, py = sy;
+        boolean down = gy > sy;
+        for (int k = 0; k < 10; k++) {
+            float remaining = Math.abs(gy - py);
+            if (remaining < HOP_STEP * 1.3f) break;
+            float want = py + (down ? HOP_STEP : -HOP_STEP);
+            float wantX = px + (gx - px) * Math.min(1f, HOP_STEP / remaining);
+            float[] best = null;
+            float bestScore = Float.MAX_VALUE;
+            for (int i = 0; i + 2 < ledges.length; i += 3) {
+                float x0 = ledges[i], x1 = ledges[i + 1], ly = ledges[i + 2];
+                if (x1 - x0 < 2f * half) continue;
+                float dy = down ? ly - py : py - ly;
+                if (dy < MIN_DROP) continue;
+                if (down ? ly > gy - MIN_DROP : ly < gy + MIN_DROP) continue;
+                float lx = Math.max(x0 + half, Math.min(x1 - half, wantX));
+                if (Math.abs(lx - px) > HOP_REACH + 0.3f * dy) continue;
+                float score = Math.abs(ly - want) + 0.6f * Math.abs(lx - wantX);
+                if (score < bestScore) { bestScore = score; best = new float[]{lx, ly}; }
+            }
+            if (best == null) break;
+            pts.add(best);
+            px = best[0]; py = best[1];
+        }
+        return pts;
+    }
+
+    private void startPath(float gx, float gy, Level to) {
+        hops.clear();
+        for (float[] p : plan(x, feetY(), gx, gy)) hops.add(p);
+        hops.add(new float[]{gx, gy});
+        pathTo = to;
+        nextHop();
+    }
+
+    private void nextHop() {
+        float[] h = hops.poll();
+        if (h == null) { idle(); return; }
+        jump(h[0], h[1], hops.isEmpty() ? pathTo : Level.CURSOR);
+    }
 
     // geometry (refreshed each frame)
     private float barH = 67f, gap0 = 0f, gap1 = 0f, ringX, ringY, ringR, pillX = -1f;
@@ -183,7 +236,7 @@ final class NekoBrain {
     private void jump(float toX, float toY, Level to) {
         jx0 = x; jy0 = feetY(); jx1 = toX; jy1 = toY; jumpTo = to;
         float dist = (float) Math.hypot(jx1 - jx0, jy1 - jy0);
-        jumpMs = (long) Math.max(380f, Math.min(1100f, 300f + dist * 0.45f));
+        jumpMs = (long) Math.max(480f, Math.min(1500f, 420f + dist * 0.38f));   // user 19:50: "a tad slower"
         jArc = 40f + Math.min(120f, Math.abs(jx1 - jx0) * 0.25f);
         flip = jx1 < jx0;
         act = Act.JUMP;
@@ -194,10 +247,10 @@ final class NekoBrain {
     private void goCursor() {
         cursorFresh = false;
         float sx = spotX();
-        if (level == Level.CURSOR && Math.abs(curBottom - y) < 6f) {
+        if (level == Level.CURSOR && act != Act.PERCH && hops.isEmpty() && Math.abs(curBottom - y) < 6f) {
             run(sx, this::idle);                                 // same line: run along it
         } else {
-            jump(sx, curBottom, Level.CURSOR);
+            startPath(sx, curBottom, Level.CURSOR);              // ledge to ledge
         }
     }
 
@@ -205,7 +258,7 @@ final class NekoBrain {
         cursorGoneAt = -1L;
         float half = 0.5f * CELL * SCALE;
         float hx = Math.max(floorX0() + half, Math.min(floorX1(), x));
-        jump(hx, floorY(), Level.FLOOR);
+        startPath(hx, floorY(), Level.FLOOR);
     }
 
     void onNetSpike() {
@@ -235,7 +288,7 @@ final class NekoBrain {
 
     // ---- events ----
     void onNotification() {
-        if (away()) { if (act != Act.JUMP) startle(this::idle); return; }   // down by the cursor: just startles in place
+        if (away()) { if (act != Act.JUMP) startle(hops.isEmpty() ? (Runnable) this::idle : this::nextHop); return; }   // down by the cursor: just startles in place
         if (act == Act.CLIMB || hot) return;
         startle(() -> { if (level == Level.FLOOR) goLevel(Level.TOP); else wander(); });
     }
@@ -355,11 +408,15 @@ final class NekoBrain {
                     x = jx1;
                     level = jumpTo;
                     y = jy1;
+                    if (!hops.isEmpty()) { act = Act.PERCH; actAt = n; break; }   // a ledge on the way: short perch
                     if (level == Level.FLOOR) lane = Lane.FRONT;
                     finish();
                 }
                 break;
             }
+            case PERCH:
+                if (n - actAt > PERCH_MS) nextHop();
+                break;
             case STARTLE:
                 if (n - actAt > 350) finish();
                 break;
@@ -486,6 +543,8 @@ final class NekoBrain {
                 return SLEEP1 + ((int) t & 1);
             case JUMP:
                 return RUN_R1 + 1;                                              // stretched mid-stride pose in the air
+            case PERCH:
+                return SIT1;                                                    // a short sit on a ledge
             case MOVE:
             case RUN:
                 // 2026-11-10 evening user: "move normally again if there is space": the upright run frames have ink
