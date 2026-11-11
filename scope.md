@@ -883,3 +883,7 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 
 ## 2026-11-11 20:15 — LEDGES APPROVED
 - User: "Thats perfect lol ... she just casually hopping down from the status bar is adorable af". Speeds stay as built.
+
+## 2026-11-11 20:25 — ONE NEKO step 2 DONE (Termux)
+- termux-app: TerminalView sends CursorAnchorInfo; Termux cursor pet retired by config (cursor= commented in
+  ~/.termux/pets/pets.properties). Live OK: prompt, typing, Enter, home on BACK. Caza + MicroBot stay in Termux.
