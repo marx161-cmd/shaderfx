@@ -99,6 +99,9 @@ Rebuild/install the module from comrade:
 
     cd ~/builds/android/android-mods/shaderfx && ./gradlew --offline -q assembleDebug
     BLAZER_SYSAPP_INSTALL_OK=1 adb -s 100.69.13.12:5555 install -r app/build/outputs/apk/debug/app-debug.apk
+    # FIRST: no PiP open? (a SystemUI restart orphans an open PiP: stuck in the top stash, untappable,
+    # only `am stack remove <task>` frees it — 2026-11-11). Must print 0, else wait / ask the user:
+    adb -s 100.69.13.12:5555 shell 'dumpsys activity activities | grep -c "mode=pinned"'
     adb -s 100.69.13.12:5555 shell 'su -c "kill $(pidof com.android.systemui)"'   # SystemUI hooks reload
     # the screen-off hook lives in system_server: it reloads at the next reboot
 
