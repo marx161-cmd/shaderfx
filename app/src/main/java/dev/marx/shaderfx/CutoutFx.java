@@ -65,6 +65,8 @@ public final class CutoutFx implements Choreographer.FrameCallback {
     private final float[] codes = new float[MAX_CHARS];
     private float shown = -1f;                 // eased progress 0..1 (or -1)
     private static final NekoBrain cat = new NekoBrain();
+    static final String ACTION_CURSOR = "dev.marx.shaderfx.NEKO_CURSOR";
+    private NekoFollower follower;
     // ---- HUD v1 (scope.md 2026-11-10) ----
     private final HudState hud = new HudState();
     private final Sprite shapes = new Sprite("cutout_shapes.png", true);
@@ -188,6 +190,20 @@ public final class CutoutFx implements Choreographer.FrameCallback {
             @Override public void fixed(int obj) { hud.fix(obj, SystemClock.elapsedRealtime()); startFrames(); }
             @Override public void batPip() { hud.batPip(SystemClock.elapsedRealtime()); startFrames(); }
         });
+        follower = new NekoFollower(c);
+        cat.screenW = w;
+        // SpectreBoard -> text cursor position (scope.md 2026-11-11): explicit broadcast to SystemUI
+        android.content.IntentFilter cf = new android.content.IntentFilter(ACTION_CURSOR);
+        c.getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context cc, android.content.Intent in) {
+                if (in.getBooleanExtra("on", false)) {
+                    cat.onCursor(in.getFloatExtra("x", 0f), in.getFloatExtra("top", 0f), in.getFloatExtra("bottom", 0f));
+                } else {
+                    cat.onCursorGone();
+                }
+                startFrames();
+            }
+        }, cf, Context.RECEIVER_EXPORTED);
         net = new NetSpeed(main, () -> main.post(() -> { cat.onNetSpike(); startFrames(); }));
         main.post(this::watch);
     }
@@ -424,8 +440,12 @@ public final class CutoutFx implements Choreographer.FrameCallback {
                 ring != null ? ring.strokePx() : 0f, StatusBarFx.pillLeft(), StatusBarFx.isHot());
         cat.step(dt);
         float[] r = cat.rect();
-        FILE.set("iCat", cat.x, cat.feetY(), NekoBrain.SCALE, cat.flip ? 1f : 0f);
-        FILE.set("iCatRect", r[0], r[1], r[2], r[3]);
+        boolean away = cat.away();
+        float fy = cat.feetY();
+        if (follower != null) follower.update(away, cat.x, fy, r, cat.flip, NekoBrain.SCALE);
+        FILE.set("iCat", cat.x, fy, NekoBrain.SCALE, cat.flip ? 1f : 0f);
+        if (away) FILE.set("iCatRect", 0f, 0f, 0f, 0f);         // drawn by the follower window instead
+        else FILE.set("iCatRect", r[0], r[1], r[2], r[3]);
         FILE.set("iCatTop", cat.onTop() ? 1f : 0f);
         FILE.set("iFloor", cat.floorX0(), cat.floorX1() + 24f, cat.floorY(), 0f);
         FILE.set("iBridge", cat.bridgeX0(), cat.bridgeX1(), cat.bridgeY(), 0f);

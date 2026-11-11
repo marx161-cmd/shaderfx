@@ -35,8 +35,8 @@ final class NekoBrain {
     private static final int CRAWL_A = 1000, CRAWL_B = 1001;                   // the 64x32 cells
     static final float UPRIGHT_MIN_FEET = 29f * SCALE;                        // run frames' ink top is row 3 of 32
 
-    enum Level { TOP, FLOOR }
-    enum Act { IDLE, MOVE, CLIMB, STARTLE, HOP, CLAW, BAT, TAP, NAP, HISS, RUN }
+    enum Level { TOP, FLOOR, CURSOR }   // CURSOR = down on the screen next to a text cursor (scope.md 2026-11-11)
+    enum Act { IDLE, MOVE, CLIMB, STARTLE, HOP, CLAW, BAT, TAP, NAP, HISS, RUN, JUMP }
     enum Lane { BACK, FRONT }
 
     interface Listener {
@@ -66,6 +66,17 @@ final class NekoBrain {
     private Runnable after;        // what to do when a move/climb ends
     boolean flip;                  // face left
     private boolean dlWatch;
+
+    // ---- cursor trips (scope.md 2026-11-11): SpectreBoard reports the text cursor, she jumps down and sits by it ----
+    float screenW = 1280f;
+    private float y = -1f;                         // feet y while level == CURSOR
+    private float jx0, jy0, jx1, jy1, jArc;        // the current jump
+    private long jumpMs;
+    private Level jumpTo;
+    private boolean cursorOn, cursorFresh;
+    private float curX, curTop, curBottom;
+    private long cursorGoneAt = -1L;
+    static final long CURSOR_GONE_MS = 1500L;      // field switches / keyboard flicker: wait before going home
 
     // geometry (refreshed each frame)
     private float barH = 67f, gap0 = 0f, gap1 = 0f, ringX, ringY, ringR, pillX = -1f;
@@ -137,23 +148,81 @@ final class NekoBrain {
     void onCharging(boolean on) {
         if (on == charging) return;
         charging = on;
-        if (on) { if (act != Act.CLIMB && !hot) goNap(); }
+        if (on) { if (act != Act.CLIMB && !hot && !away()) goNap(); }
         else if (act == Act.NAP) startle(this::idle);
     }
 
+    /** away from the band (down by a cursor or mid-jump): band events don't send her anywhere */
+    boolean away() { return level == Level.CURSOR || act == Act.JUMP; }
+
+    /** SpectreBoard: the text cursor is at screen x, its line spans top..bottom. */
+    void onCursor(float cx, float top, float bottom) {
+        boolean moved = !cursorOn || Math.abs(cx - curX) > 0.5f || Math.abs(bottom - curBottom) > 0.5f;
+        cursorOn = true;
+        cursorGoneAt = -1L;
+        curX = cx; curTop = top; curBottom = bottom;
+        if (moved) cursorFresh = true;
+    }
+
+    /** SpectreBoard: keyboard closed / input finished. */
+    void onCursorGone() {
+        if (!cursorOn) return;
+        cursorOn = false;
+        cursorFresh = false;
+        cursorGoneAt = now();
+    }
+
+    /** where she sits: right of the cursor, feet on the line's bottom; left of it near the right edge */
+    private float spotX() {
+        float half = 0.5f * CELL * SCALE;
+        float sx = curX + half + 6f;
+        if (sx + half > screenW) sx = curX - half - 6f;
+        return Math.max(half, Math.min(screenW - half, sx));
+    }
+
+    private void jump(float toX, float toY, Level to) {
+        jx0 = x; jy0 = feetY(); jx1 = toX; jy1 = toY; jumpTo = to;
+        float dist = (float) Math.hypot(jx1 - jx0, jy1 - jy0);
+        jumpMs = (long) Math.max(380f, Math.min(1100f, 300f + dist * 0.45f));
+        jArc = 40f + Math.min(120f, Math.abs(jx1 - jx0) * 0.25f);
+        flip = jx1 < jx0;
+        act = Act.JUMP;
+        actAt = now();
+        after = null;
+    }
+
+    private void goCursor() {
+        cursorFresh = false;
+        float sx = spotX();
+        if (level == Level.CURSOR && Math.abs(curBottom - y) < 6f) {
+            run(sx, this::idle);                                 // same line: run along it
+        } else {
+            jump(sx, curBottom, Level.CURSOR);
+        }
+    }
+
+    private void goHome() {
+        cursorGoneAt = -1L;
+        float half = 0.5f * CELL * SCALE;
+        float hx = Math.max(floorX0() + half, Math.min(floorX1(), x));
+        jump(hx, floorY(), Level.FLOOR);
+    }
+
     void onNetSpike() {
+        if (away()) return;
         if (act == Act.IDLE || act == Act.MOVE) {
             if (level == Level.FLOOR) { target = OBJ_NET; act = Act.HISS; actAt = now(); flip = x > objX[OBJ_NET]; after = () -> moveTo(x + (flip ? 30f : -30f), this::idle); }
         }
     }
 
     void onHour() {
+        if (away()) return;
         if (level == Level.FLOOR && (act == Act.IDLE || act == Act.MOVE) && haveObjects) goBat(OBJ_CLOCK);
     }
 
     /** The user tapped the band at screen x: she runs there; a tipped object under the spot gets fixed. */
     void onTap(float px) {
-        if (act == Act.CLIMB) return;
+        if (act == Act.CLIMB || away()) return;
         if (act == Act.NAP) { act = Act.IDLE; idleAt = now(); }
         float tx = Math.max(floorX0(), Math.min(floorX1(), px));
         int hit = -1;
@@ -166,22 +235,24 @@ final class NekoBrain {
 
     // ---- events ----
     void onNotification() {
+        if (away()) { if (act != Act.JUMP) startle(this::idle); return; }   // down by the cursor: just startles in place
         if (act == Act.CLIMB || hot) return;
         startle(() -> { if (level == Level.FLOOR) goLevel(Level.TOP); else wander(); });
     }
 
     void onDownloadStart() {
         dlWatch = true;
-        if (hot) return;
+        if (hot || away()) return;
         startle(() -> goWatch());
     }
 
     void onDownloadEnd(boolean finished) {
         dlWatch = false;
-        if (finished && level == Level.FLOOR && act == Act.IDLE) { act = Act.HOP; actAt = now(); after = this::idle; }
+        if (finished && !away() && level == Level.FLOOR && act == Act.IDLE) { act = Act.HOP; actAt = now(); after = this::idle; }
     }
 
     private void onHot() {
+        if (away()) return;
         if (level == Level.FLOOR) { after = this::goPill; goLadder(true); } else goPill();
     }
 
@@ -272,7 +343,23 @@ final class NekoBrain {
     // ---- per frame ----
     void step(float dt) {
         long n = now();
+        if (act != Act.CLIMB && act != Act.JUMP && act != Act.STARTLE) {
+            if (cursorOn && cursorFresh) goCursor();
+            else if (!cursorOn && level == Level.CURSOR && cursorGoneAt > 0L && n - cursorGoneAt > CURSOR_GONE_MS) goHome();
+        }
         switch (act) {
+            case JUMP: {
+                float u = Math.min(1f, (n - actAt) / (float) jumpMs);
+                x = jx0 + (jx1 - jx0) * u;
+                if (u >= 1f) {
+                    x = jx1;
+                    level = jumpTo;
+                    y = jy1;
+                    if (level == Level.FLOOR) lane = Lane.FRONT;
+                    finish();
+                }
+                break;
+            }
             case STARTLE:
                 if (n - actAt > 350) finish();
                 break;
@@ -319,6 +406,7 @@ final class NekoBrain {
                 if (!hot && n - actAt > 3200) finish();                    // a scratch session; hot = keeps clawing
                 break;
             case IDLE:
+                if (level == Level.CURSOR) break;                          // by the cursor: only idle poses
                 if (haveObjects && nextMischief > 0L && n >= nextMischief && !hot && !charging && act == Act.IDLE) {
                     nextMischief = n + MISCHIEF_MIN_MS + (long) (rnd.nextDouble() * (MISCHIEF_MAX_MS - MISCHIEF_MIN_MS));
                     goBat((int) (rnd.nextDouble() * OBJECTS));
@@ -359,6 +447,15 @@ final class NekoBrain {
 
     // ---- what to draw: feet x, feet y, atlas rect, flip ----
     float feetY() {
+        if (act == Act.JUMP) {
+            float u = Math.min(1f, (now() - actAt) / (float) jumpMs);
+            return jy0 + (jy1 - jy0) * u - jArc * 4f * u * (1f - u);
+        }
+        if (level == Level.CURSOR) {
+            float yy = y;
+            if (act == Act.HOP) yy -= (float) Math.sin(Math.PI * Math.min(1f, (now() - actAt) / 700f)) * 40f;
+            return yy;
+        }
         if (act == Act.CLIMB) return floorY() + (topY() - floorY()) * climbU;
         float y = level == Level.TOP ? upperY(x) : floorY();
         if (act == Act.NAP) y -= 34f - 6f;                                   // on top of the battery (34 px tall, sags 6)
@@ -387,13 +484,15 @@ final class NekoBrain {
                 return SCRATCH1 + ((int) (t * 8f) & 1);
             case NAP:
                 return SLEEP1 + ((int) t & 1);
+            case JUMP:
+                return RUN_R1 + 1;                                              // stretched mid-stride pose in the air
             case MOVE:
             case RUN:
                 // 2026-11-10 evening user: "move normally again if there is space": the upright run frames have ink
                 // 29 cells (58 px at 2x) above her feet -> upright wherever that stays on screen, crawl only where the
                 // ears would leave the top edge (on the ring top itself)
                 if (level == Level.TOP && feetY() < UPRIGHT_MIN_FEET) return ((int) (t * 4f) & 1) == 0 ? CRAWL_A : CRAWL_B;
-                return (flip ? RUN_L1 : RUN_R1) + ((int) (t * (act == Act.RUN ? 12f : 8f)) & 1);
+                return RUN_R1 + ((int) (t * (act == Act.RUN ? 12f : 8f)) & 1);     // right-facing art; the shader mirrors (flip) for left — RUN_L1 + flip was a double flip = running backwards
             case CLIMB: {
                 int k = (int) (t * 6f) % 3;
                 return k == 0 ? CLIMB1 : (k == 1 ? CLIMB2 : CLIMB3);

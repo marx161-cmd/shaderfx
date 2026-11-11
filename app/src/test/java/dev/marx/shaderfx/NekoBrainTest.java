@@ -57,4 +57,33 @@ public class NekoBrainTest {
         assertEquals("bat(obj) is for the other objects only", 0, bats);
         assertEquals(NekoBrain.Act.IDLE, cat.act);
     }
+
+    @Test
+    public void cursor_jumpsDown_runsAlongLine_jumpsHomeAfterGone() {
+        toFloor();
+        cat.onCursor(400f, 1400f, 1450f);
+        frames(1);
+        assertEquals(NekoBrain.Act.JUMP, cat.act);
+        assertTrue(cat.away());
+        for (int i = 0; i < 30 && cat.act == NekoBrain.Act.JUMP; i++) frames(1);
+        assertEquals(NekoBrain.Level.CURSOR, cat.level);
+        assertEquals(1450f, cat.feetY(), 0.01f);
+        assertTrue("sits right of the cursor", cat.x > 400f);
+        cat.onCursor(300f, 1400f, 1450f);                               // same line: runs, no jump
+        frames(1);
+        assertEquals(NekoBrain.Act.RUN, cat.act);
+        assertTrue("faces left running left, running frames not mirrored twice", cat.flip);
+        for (int i = 0; i < 30 && cat.act != NekoBrain.Act.IDLE; i++) frames(1);
+        cat.onNotification();                                           // band events don't pull her up
+        frames(10);
+        assertEquals(NekoBrain.Level.CURSOR, cat.level);
+        cat.onCursorGone();
+        frames(10);                                                     // 1 s: still waiting (keyboard flicker)
+        assertEquals(NekoBrain.Level.CURSOR, cat.level);
+        frames(10);
+        for (int i = 0; i < 30 && cat.act == NekoBrain.Act.JUMP; i++) frames(1);
+        assertEquals(NekoBrain.Level.FLOOR, cat.level);
+        assertFalse(cat.away());
+        assertEquals(63f, cat.feetY(), 0.01f);
+    }
 }

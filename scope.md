@@ -835,3 +835,24 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   (touches pass through).
 - Open: transport SpectreBoard -> SystemUI (broadcast vs file vs socket), climb animation path, what she does on
   fast typing.
+
+## 2026-11-11 19:40 — ONE NEKO step 1 BUILT + live-tested; run-left fix
+- User GO 19:15 ("pls go ahead"). Built as proposed in the 19:20 entry:
+  - SpectreBoard `spectre/NekoCursor.kt` + LatinIME hooks: forwards the caret (CursorAnchorInfo insertion marker,
+    matrix -> screen px) as explicit broadcast `dev.marx.shaderfx.NEKO_CURSOR` (on, x, top, bottom) to SystemUI, ONLY
+    while isInputViewShown(); "gone" on onFinishInputView / onFinishInput / onWindowHidden / caret update with the
+    keyboard hidden; IME onCreate sends "gone" (a restarted IME never strands her). (InputLogic already requested
+    cursor monitoring.)
+  - shaderfx NekoBrain: Level.CURSOR + Act.JUMP (parabolic hop, 380-1100 ms by distance). New caret -> jump down, sit
+    RIGHT of the caret (left near the screen edge), feet on the line bottom; same line -> runs along; gone > 1.5 s ->
+    jumps home onto the rail (front lane). While away, band events (tap, net, hour, hot, charging, download) don't move
+    her; a notification startles her in place. Idle poses as on the floor.
+  - NekoFollower: 160x112 untouchable overlay (same type 2015 as the band) drawing the sprite with Canvas while she is
+    away; the band shader gets iCatRect = 0 then. Window only moves when she does.
+- Live test 19:22-19:35 in AOSP Messaging: jump down, sit by "meow", run along while typing, home on BACK — all OK.
+  Bugs found + fixed live: a focused field keeps reporting the caret after BACK (she followed it) -> isInputViewShown
+  gate; leaving the app mid-slide skipped "gone" -> onFinishInput gone.
+- Run-left bug (user 19:15: "runs backwards when running to the left"): frames 15/16 are ALREADY left-facing and the
+  shader mirrors on flip = double flip. Now always RUN_R1 (right-facing, verified on the sheet) + mirror.
+- Not yet: Termux caret (step 2), climb/fall animation polish (step 3). Known: crDroid logs a requestLayout stack
+  trace per follower move (debug log spam during jumps only).
