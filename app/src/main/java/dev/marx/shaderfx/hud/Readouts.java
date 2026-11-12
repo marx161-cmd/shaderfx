@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /**
  * Text and glyph codes for the band's projected readouts (scope.md 2026-11-10): ☭ temperature,
- * ⛧ download MB/s, flipped-⛧ upload MB/s, battery percent. Codes are cells of cutout_shapes.png
+ * ⛧ download, flipped-⛧ upload (KB/s blue, MB/s green, offline red "-"), battery percent. Codes are cells of cutout_shapes.png
  * (tools/make_sdf_atlas.py): 0-9 digits, 10 '.', 11 ☭, 12 ⛧, 13 %, 14 °, 15 '-'. Pure Java.
  */
 public final class Readouts {
@@ -14,13 +14,24 @@ public final class Readouts {
     private Readouts() {
     }
 
-    /** MB/s: < 0.005 -> "0.00"; < 10 -> one decimal; < 1000 -> integer; capped at "999". */
-    public static String mbps(double bytesPerSecond) {
-        double mb = bytesPerSecond / 1_000_000.0;
-        if (mb < 0.005) return "0.00";
-        if (mb < 10.0) return String.format(Locale.ROOT, "%.1f", mb);
+    /**
+     * Net rate text; the UNIT is the colour (user 2026-11-12, like the temperature bands): below 1 MB/s = KB/s as an
+     * integer (blue), else MB/s: < 10 one decimal, then integer, capped "999" (green). Negative = no connection: "-"
+     * (red). (MB/s with one decimal showed "0.0" for almost all real traffic; the atlas has no 'k'.)
+     */
+    public static String rate(double bytesPerSecond) {
+        if (bytesPerSecond < 0) return "-";
+        double b = bytesPerSecond;
+        if (b < 999_500) return String.format(Locale.ROOT, "%d", Math.round(b / 1000.0));
+        double mb = b / 1_000_000.0;
+        if (mb < 9.95) return String.format(Locale.ROOT, "%.1f", mb);
         if (mb >= 999.0) return "999";
         return String.format(Locale.ROOT, "%d", Math.round(mb));
+    }
+
+    /** 0 = KB/s (blue), 1 = MB/s (green), 2 = no connection (red); matches rate(). */
+    public static float rateBand(double bytesPerSecond) {
+        return bytesPerSecond < 0 ? 2f : bytesPerSecond < 999_500 ? 0f : 1f;
     }
 
     /** Degrees C, rounded, clamped to -9..99. */

@@ -148,13 +148,26 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         });
         try {
             Class<?> nl = XposedHelpers.findClass("com.android.systemui.statusbar.NotificationListener", cl);
+            // only NEW, non-ongoing notifications (2026-11-12): onNotificationPosted also fires for every UPDATE
+            // (media card, island progress pills ... every second), which kept startling neko + bursting the bar
             int n = XposedBridge.hookAllMethods(nl, "onNotificationPosted", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam p) {
                     StatusBarFx i = instance;
-                    if (i != null) i.main.post(() -> i.event(0));
+                    if (i == null || p.args.length == 0 || !(p.args[0] instanceof android.service.notification.StatusBarNotification)) return;
+                    android.service.notification.StatusBarNotification sbn = (android.service.notification.StatusBarNotification) p.args[0];
+                    boolean fresh = SEEN.add(sbn.getKey());
+                    if (!fresh || sbn.isOngoing() || (sbn.getNotification().flags & android.app.Notification.FLAG_GROUP_SUMMARY) != 0) return;
+                    i.main.post(() -> i.event(0));
                 }
             }).size();
+            XposedBridge.hookAllMethods(nl, "onNotificationRemoved", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    if (p.args.length > 0 && p.args[0] instanceof android.service.notification.StatusBarNotification)
+                        SEEN.remove(((android.service.notification.StatusBarNotification) p.args[0]).getKey());
+                }
+            });
             Log.i(ShaderFx.TAG, "statusbar: hooked onNotificationPosted x" + n);
         } catch (Throwable t) {
             Log.w(ShaderFx.TAG, "statusbar: notification hook failed (no notification bursts)", t);
@@ -284,6 +297,9 @@ final class StatusBarFx implements Choreographer.FrameCallback {
             Log.i(ShaderFx.TAG, "statusbar: cool " + c + " C");
         }
     }
+
+    /** Keys of notifications currently shown: a post for a known key is an update, not a new notification. */
+    private static final java.util.Set<String> SEEN = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
     private void event(int kind) {
         if (FILE.get() == null) return;

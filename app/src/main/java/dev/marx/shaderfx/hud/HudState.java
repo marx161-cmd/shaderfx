@@ -31,7 +31,7 @@ public final class HudState {
     private float glyphH = GLYPH_H;              // constant since 2026-11-10 12:40 (no fit rule)
     private final float[] objX = new float[OBJECTS], objW = new float[OBJECTS];
     private int[] tempCodes = new int[0], downCodes = new int[0], upCodes = new int[0], battCodes = new int[0];
-    private float battLevel, battCharging, battHot, tempFill, tempBand, downFill, upFill;
+    private float battLevel, battCharging, battHot, tempFill, tempBand, downFill, upFill, downBand, upBand;
     private final long[] showAt = {-1L, -1L, -1L, -1L};   // tap -> the exact number drops below the bar (temp, down, up, battery)
     private final long[] tipAt = new long[OBJECTS], fixAt = new long[OBJECTS], tapAt = new long[OBJECTS];
     public static final long TAP_MS = 300L;
@@ -65,8 +65,10 @@ public final class HudState {
         tempFill = t < 20 ? 0.1f : (t >= 50 ? 1f : (Math.floorMod(t, 10) + 1) / 10f);   // 30 = 10 % sliver .. 39 = full
         downFill = netFill(downBps);
         upFill = netFill(upBps);
-        downCodes = Readouts.codes(Readouts.mbps(downBps));
-        upCodes = Readouts.codes(Readouts.mbps(upBps));
+        downCodes = Readouts.codes(Readouts.rate(downBps));        // < 0 = no connection
+        downBand = Readouts.rateBand(downBps);
+        upBand = Readouts.rateBand(upBps);
+        upCodes = Readouts.codes(Readouts.rate(upBps));
         battCodes = append(Readouts.codes(Readouts.battery(batteryPct)), Readouts.CELL_PERCENT);
         battLevel = Math.max(0, Math.min(100, batteryPct)) / 100f;
         battCharging = charging ? 1f : 0f;
@@ -253,6 +255,8 @@ public final class HudState {
     public float symH() { return SYM_H; }
     /** temp fill, temp band (0 blue, 1 green, 2 red), down fill, up fill */
     public float[] fills() { return new float[] {tempFill, tempBand, downFill, upFill}; }
+    /** down, up: 0 = KB/s (blue), 1 = MB/s (green), 2 = no connection (red) - the unit is the colour. */
+    public float[] netBands() { return new float[] {downBand, upBand}; }
     public int[] tempCodes() { return tempCodes.clone(); }
     public int[] downCodes() { return downCodes.clone(); }
     public int[] upCodes() { return upCodes.clone(); }

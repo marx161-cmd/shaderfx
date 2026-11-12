@@ -131,7 +131,7 @@ public class HudStateTest {
         h.readouts(31.6f, 5_200_000, 100_000, 100, true, true, 0L);
         assertArrayEquals(new int[]{3, 2, Readouts.CELL_DEGREE}, h.tempCodes());
         assertArrayEquals(new int[]{5, 10, 2}, h.downCodes());
-        assertArrayEquals(new int[]{0, 10, 1}, h.upCodes());
+        assertArrayEquals(new int[]{1, 0, 0}, h.upCodes());
         assertArrayEquals(new int[]{1, 0, 0, Readouts.CELL_PERCENT}, h.battCodes());
         assertEquals(1f, h.battCharging(), 0.01f);
         assertEquals(1f, h.battHot(), 0.01f);

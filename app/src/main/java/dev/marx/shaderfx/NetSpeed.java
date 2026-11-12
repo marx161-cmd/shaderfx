@@ -28,6 +28,8 @@ final class NetSpeed implements Runnable {
 
     double downBps() { return Math.max(0, down); }
     double upBps() { return Math.max(0, up); }
+    /** An active network exists (Wi-Fi / mobile under the tailnet); false = offline -> HUD red. */
+    boolean connected() { return iface != null; }
 
     @Override
     public void run() {

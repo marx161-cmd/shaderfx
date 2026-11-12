@@ -137,6 +137,10 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         kick();
     }
 
+    /** Cutout tap target (CutoutHook, 2026-11-12): true = Float video, false = Termux; the idle ring shows it. */
+    private static volatile boolean tapPlayer;
+    public static void onTapTarget(boolean player) { tapPlayer = player; kick(); }
+
     public static void onCount(int c) {
         count = c;
         if (c == 0 && progress >= 0 && progress < 100) { progress = -1; cat.onDownloadEnd(false); }
@@ -490,7 +494,8 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         float ringRight = b != null ? b.right : 701f;
         hud.geometry(ringRight, cat.floorY(), RIGHT_EDGE);
         float temp = dbgTemp != null ? dbgTemp : StatusBarFx.tempC();
-        double dn = dbgNet != null ? dbgNet[0] : net.downBps(), upv = dbgNet != null ? dbgNet[1] : net.upBps();
+        boolean online = dbgNet != null || net.connected();
+        double dn = dbgNet != null ? dbgNet[0] : online ? net.downBps() : -1, upv = dbgNet != null ? dbgNet[1] : online ? net.upBps() : -1;
         int pct = dbgBatt != null ? dbgBatt : Math.round(Math.max(0f, StatusBarFx.batteryLevel()) * 100f);
         boolean chg = dbgCharging != null ? dbgCharging : StatusBarFx.isCharging();
         hud.readouts(temp, dn, upv, pct, chg, StatusBarFx.isHot(), now);
@@ -519,6 +524,9 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         FILE.set("iGlyphH", hud.symH());                 // HUD v2: symbol INK height
         float[] fl = hud.fills(), shw = hud.showEnv(now);
         FILE.set("iFill", fl[0], fl[1], fl[2], fl[3]);
+        FILE.set("iTapPlayer", tapPlayer ? 1f : 0f);
+        float[] nb = hud.netBands();
+        FILE.set("iNetBand", nb[0], nb[1]);
         FILE.set("iShow", shw[0], shw[1], shw[2], shw[3]);
         FILE.setArray("iObjW", ow);
         FILE.setArray("iObjTip", hud.objTip(now));

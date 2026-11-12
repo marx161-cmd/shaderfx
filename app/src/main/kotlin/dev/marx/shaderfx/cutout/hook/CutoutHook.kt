@@ -33,13 +33,16 @@ import java.util.concurrent.ConcurrentHashMap
  * from hxreborn/punch-hole-download-progress (GPL-3.0) onto the legacy Xposed API, minus app icons
  * and the Duo integration. Settings: /data/local/tmp/shaderfx/cutout_prefs.xml (live, polled).
  *
- * Plus the Guake trigger: a TAP on the camera cutout (down + up inside the hole's box, no drag,
- * < TAP_MS, seen by an input monitor) broadcasts ACTION_TOGGLE. Nothing is consumed: drags from the
- * hole still pull the shade. Quick Tap fires the same action.
+ * Plus the drop-down triggers, starting on the camera cutout (seen by an input monitor, nothing consumed):
+ * swipe LEFT -> ACTION_TOGGLE (Guake Termux); swipe RIGHT -> ACTION_PLAYER (Float video, 2026-11-12);
+ * TAP -> whichever was swiped to last (Termux after a SystemUI start).
+ * Only clearly sideways swipes count, so drags down from the hole still pull the shade.
  */
 @SuppressLint("StaticFieldLeak")
 object CutoutHook {
     const val ACTION_TOGGLE = "dev.marx.guake.TOGGLE"
+    /** Cutout swipe RIGHT (2026-11-12): Float player video drop-down (com.termux.window CutoutReceiver). */
+    const val ACTION_PLAYER = "com.termux.window.action.CUTOUT_VIDEO"
     private val PREFS_FILE = File("/data/local/tmp/shaderfx/cutout_prefs.xml")
     private const val CENTRAL_SURFACES_IMPL = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
     private const val NOTIF_COLLECTION = "com.android.systemui.statusbar.notification.collection.NotifCollection"
@@ -159,6 +162,7 @@ object CutoutHook {
     // The camera sits mostly BELOW this phone's 67 px status bar, so a status-bar touch hook
     // misses it. An input monitor (SystemUI's InputMonitorCompat, same as the back gesture) sees
     // every touch on the display without taking it from the app underneath.
+    private var tapIsPlayer = false          // a tap repeats the last swipe's target (2026-11-12)
     private var downAt = 0L
     private var downX = 0f
     private var downY = 0f
@@ -195,6 +199,20 @@ object CutoutHook {
         }.onFailure { log("tap monitor failed", it) }
     }
 
+    /** Player (Float video drop-down) or Termux (Guake). */
+    private fun fire(ctx: Context, player: Boolean, how: String) {
+        if (player) {
+            ctx.sendBroadcast(Intent(ACTION_PLAYER).setPackage("com.termux.window")
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND or Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+            log("cutout $how -> $ACTION_PLAYER")
+        } else {
+            // FLAG_RECEIVER_INCLUDE_BACKGROUND (hidden, 0x01000000): manifest receivers (stub2's
+            // GuakeReceiver) get the implicit broadcast too, even right after an update (stopped state).
+            ctx.sendBroadcast(Intent(ACTION_TOGGLE).addFlags(Intent.FLAG_RECEIVER_FOREGROUND or 0x01000000 or Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+            log("cutout $how -> $ACTION_TOGGLE")
+        }
+    }
+
     private fun tapBox(ctx: Context): Rect? {
         // This phone reports NO cutout to Android (FLAG_MASK_DISPLAY_CUTOUT), so phdp draws
         // around its stand-in circle + calibration offsets. The tap box is that same ring.
@@ -213,15 +231,22 @@ object CutoutHook {
             }
             MotionEvent.ACTION_MOVE -> if (armed || bandArmed) {
                 val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-                if (Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) { armed = false; bandArmed = false }
+                val dx = e.rawX - downX; val dy = e.rawY - downY
+                if (armed && Math.abs(dx) > 3 * slop && Math.abs(dx) > 2 * Math.abs(dy)) {
+                    // sideways swipe from the hole: left = Termux, right = player
+                    indicatorView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    tapIsPlayer = dx > 0
+                    dev.marx.shaderfx.CutoutFx.onTapTarget(tapIsPlayer)     // idle ring: green player / blue Termux
+                    fire(ctx, tapIsPlayer, "swipe")
+                    armed = false; bandArmed = false
+                } else if (Math.hypot(dx.toDouble(), dy.toDouble()) > slop && !(armed && Math.abs(dx) > Math.abs(dy))) {
+                    armed = false; bandArmed = false
+                }
             }
             MotionEvent.ACTION_UP -> {
                 if (armed && SystemClock.uptimeMillis() - downAt <= TAP_MS) {
                     indicatorView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                    // FLAG_RECEIVER_INCLUDE_BACKGROUND (hidden, 0x01000000): manifest receivers (stub2's
-                    // GuakeReceiver) get the implicit broadcast too, even right after an update (stopped state).
-                    ctx.sendBroadcast(Intent(ACTION_TOGGLE).addFlags(Intent.FLAG_RECEIVER_FOREGROUND or 0x01000000 or Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
-                    log("cutout tap -> $ACTION_TOGGLE")
+                    fire(ctx, tapIsPlayer, "tap")
                 } else if (bandArmed && SystemClock.uptimeMillis() - downAt <= TAP_MS) {
                     CutoutFx.onBandTap(e.rawX)
                 }

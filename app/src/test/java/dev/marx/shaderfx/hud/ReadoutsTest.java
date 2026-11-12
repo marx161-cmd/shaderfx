@@ -8,11 +8,18 @@ public class ReadoutsTest {
 
     @Test
     public void mbps_examples() {
-        assertEquals("5.2", Readouts.mbps(5_200_000));
-        assertEquals("0.1", Readouts.mbps(100_000));
-        assertEquals("0.00", Readouts.mbps(4_000));
-        assertEquals("12", Readouts.mbps(12_300_000));
-        assertEquals("999", Readouts.mbps(2e9));
+        assertEquals("5.2", Readouts.rate(5_200_000));
+        assertEquals("100", Readouts.rate(100_000));
+        assertEquals("4", Readouts.rate(4_000));
+        assertEquals("0", Readouts.rate(300));
+        assertEquals("999", Readouts.rate(999_000));
+        assertEquals("1.0", Readouts.rate(1_000_000));
+        assertEquals("12", Readouts.rate(12_300_000));
+        assertEquals("999", Readouts.rate(2e9));
+        assertEquals("-", Readouts.rate(-1));
+        assertEquals(0f, Readouts.rateBand(34_000), 0f);
+        assertEquals(1f, Readouts.rateBand(5_200_000), 0f);
+        assertEquals(2f, Readouts.rateBand(-1), 0f);
     }
 
     @Test

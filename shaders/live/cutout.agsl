@@ -72,6 +72,8 @@ uniform float4 iBatt;          // level 0..1, charging, hot, hero scale (1..2)
 uniform float iTixLit[27];
 uniform float iTixOff[27];     // 0 in place .. 1 rolled away along the rail
 uniform float4 iFill;          // HUD v2: temp fill 0..1, temp band (0 blue, 1 green, 2 red), down fill, up fill
+uniform float iTapPlayer;      // 2026-11-12: what a cutout tap opens: 1 = player (ring green), 0 = Termux (ring blue)
+uniform float2 iNetBand;       // 2026-11-12: down, up unit = colour: 0 KB/s (blue), 1 MB/s (green), 2 offline (red)
 uniform float4 iShow;          // HUD v2: tap envelope 0..1 per readout (temp, down, up, battery): the number drops below the bar
 uniform float iCatLane;        // 0 = behind the objects, 1 = in front
 
@@ -278,10 +280,11 @@ vec4 ringLayer(vec2 p) {
     vec3 rc = PILL_A;                                   // the bar's palette (user 2026-11-09), not Material You
     vec4 o = vec4(0.0);
     if (!on) {
-        // always there, very faint: neko's ladder + the aim point for the terminal tap (user 2026-11-09)
+        // always there, very faint: neko's ladder + the aim point for the cutout tap (user 2026-11-09);
+        // its colour says what a tap opens (2026-11-12): green = player, blue = Termux
         float off = abs(dist - r);
         float a = (1.0 - smoothstep(0.0, 0.5 * sw + 1.0, off)) * 0.16 + (1.0 - smoothstep(0.0, 18.0, max(0.0, off - 0.5 * sw))) * 0.08;
-        o = vec4(PILL_A * a, a);
+        o = vec4((iTapPlayer > 0.5 ? PILL_A : HUD_BLUE) * a, a);
         if (!fin && !err && iDictDone >= 1.0) return o;
     }
     float ang = atan(d.x, -d.y); if (ang < 0.0) ang += 2.0 * PI;
@@ -607,12 +610,13 @@ vec4 projLayer(int which, vec2 p, float cx, float env, vec3 col) {
     return vec4(l.rgb * scan, l.a) * env;
 }
 vec3 tempCol() { return iFill.y < 0.5 ? HUD_BLUE : (iFill.y < 1.5 ? PILL_A : HUD_RED); }
+vec3 netCol(float band) { return band < 0.5 ? HUD_BLUE : (band < 1.5 ? PILL_A : HUD_RED); }
 vec4 projections(vec2 p) {
     if (dot(iShow, vec4(1.0)) <= 0.0) return vec4(0.0);
     vec4 o = vec4(0.0), l;
     l = projLayer(0, p, iObjX[0] + 0.5 * iObjW[0], iShow.x, tempCol());           o = vec4(l.rgb + o.rgb * (1.0 - l.a), l.a + o.a * (1.0 - l.a));
-    l = projLayer(1, p, iObjX[1] + 0.5 * iObjW[1], iShow.y, PILL_A);              o = vec4(l.rgb + o.rgb * (1.0 - l.a), l.a + o.a * (1.0 - l.a));
-    l = projLayer(2, p, iObjX[2] + 0.5 * iObjW[2], iShow.z, HUD_TEAL2);           o = vec4(l.rgb + o.rgb * (1.0 - l.a), l.a + o.a * (1.0 - l.a));
+    l = projLayer(1, p, iObjX[1] + 0.5 * iObjW[1], iShow.y, netCol(iNetBand.x));              o = vec4(l.rgb + o.rgb * (1.0 - l.a), l.a + o.a * (1.0 - l.a));
+    l = projLayer(2, p, iObjX[2] + 0.5 * iObjW[2], iShow.z, netCol(iNetBand.y));           o = vec4(l.rgb + o.rgb * (1.0 - l.a), l.a + o.a * (1.0 - l.a));
     l = projLayer(3, p, iObjX[3] + 0.5 * iObjW[3], iShow.w, iBatt.x < 0.2 ? HUD_RED : PILL_A); o = vec4(l.rgb + o.rgb * (1.0 - l.a), l.a + o.a * (1.0 - l.a));
     return o;
 }
@@ -671,8 +675,8 @@ vec4 hudObjects(vec2 p) {
         if (q.x < x0 - 40.0 || q.x > x0 + w * 2.0 + 40.0) continue;
         vec4 l;
         if (i == 0) l = aquariumLayer(q, x0, baseY, iFill.x, tempCol(), gl);
-        else if (i == 1) l = dotsLayer(q, x0, baseY, iFill.z, false, PILL_A, gl);           // download: tip points down      // down: fills from the top
-        else if (i == 2) l = dotsLayer(q, x0, baseY, iFill.w, true, HUD_TEAL2, gl);         // upload: flipped, tip up   // up (flipped): from the bottom
+        else if (i == 1) l = dotsLayer(q, x0, baseY, iFill.z, false, netCol(iNetBand.x), gl);           // download: tip points down      // down: fills from the top
+        else if (i == 2) l = dotsLayer(q, x0, baseY, iFill.w, true, netCol(iNetBand.y), gl);         // upload: flipped, tip up   // up (flipped): from the bottom
         else if (i == 3) l = batteryLayer(q, x0, w, baseY, gl);
         else l = tixLayer(q, x0, baseY, gl);
         o = vec4(l.rgb + o.rgb * (1.0 - l.a), l.a + o.a * (1.0 - l.a));
