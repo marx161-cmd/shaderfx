@@ -14,12 +14,17 @@ public final class HudState {
     // for everything (the old fit-rule floor), objects bunched left of the rail with a small gap, no fit rule any more.
     public static final float GAP = 14f, GAP_MIN = 8f, EDGE_PAD = 12f;    // gap shrinks to GAP_MIN only if the rail would overflow
     public static final float GLYPH_H = 30f, ATLAS_CELL = 64f;   // fixed (was 60 with a fit rule down to 30)
-    public static final float BATT_W = 24f * 28f / 15f, TIX_W = 111f;   // FaintUI battery 24x15 units at 28 px tall = 44.8 wide; Tix 9 pip columns * 10 + 3 gaps * 7 = 111, 30 tall
+    // HUD_K (2026-11-14, user: "make them larger, they only use half the available height"): one scale for every
+    // object on the rail; the readout digits (GLYPH_H) stay. cutout.agsl PIP_* must be the same multiple (10 / 3.5 / 7).
+    public static final float HUD_K = 1.4f;
+    public static final float SYM_H = 34f * HUD_K, BATT_H = 28f * HUD_K, NET_GAP = 6f;
+    // FaintUI battery 24x15 units at BATT_H tall; Tix 9 pip columns * PIP_PITCH + 3 group gaps (10 / 7 at HUD_K 1) = 111, 30 tall
+    public static final float BATT_W = 24f * BATT_H / 15f, TIX_W = (9f * 10f + 3f * 7f) * HUD_K;
     // HUD v2 (scope.md 2026-11-10 evening): the ROM's crDroid icon styles, drawn analytically in cutout.agsl.
     // SYM_H = ink height px of the tank and the dot triangle; the battery is landscape, BATT_H px tall.
-    // Ink boxes (vector units): Aquarium tank 16.88 x 16.34, Nothing dots 12.75 x 12.55, FaintUI battery 24 x 15.
-    public static final float SYM_H = 34f, BATT_H = 28f, NET_GAP = 6f;
-    public static final float TEMP_W = 16.88f * SYM_H / 16.34f, NET_W = 12.75f * SYM_H / 12.55f;
+    // Ink boxes (vector units): Origami 16.45 x 12.21 (temp since 2026-11-14, landscape -> BATT_H tall; was the Aquarium
+    // tank 16.88 x 16.34 at SYM_H), Nothing dots 12.75 x 12.55, FaintUI battery 24 x 15.
+    public static final float TEMP_W = 16.45f * BATT_H / 12.21f, NET_W = 12.75f * SYM_H / 12.55f;
     public static final long SHOW_IN_MS = 250L, SHOW_MS = 3000L, SHOW_OUT_MS = 350L;
     public static final float TIP_DEG = 70f;
     public static final long TIP_MS = 400L, FALL_MS = 4000L, REPROJECT_MS = 600L, HERO_RISE_MS = 150L, HERO_MS = 3000L;

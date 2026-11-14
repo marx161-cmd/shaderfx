@@ -3,9 +3,12 @@
 
 One row of CELL x CELL cells at y >= 1, metrics row at y = 0:
   pixel x=i      red = advance of cell i in px (inked width + 2*BEARING at cell scale), green = ink centre y (cell px)
-  pixel x=100..103 red = [CELL, cells_total, battery_cells_start, sdf_range_px]
+  pixel x=100..105 red = [CELL, cells_total, battery_cells_start, sdf_range_px, origami_cell, origami_face_cell]
 Cells: 0-9 digits, 10 '.', 11 ☭, 12 ⛧, 13 %, 14 °, 15 '-'  (glyphs: Storopia, symbol-font fallback),
-       16 battery body, 17 battery cavity, 18 battery emblem  (from the battery PNG's alpha / cyan / red).
+       16 battery body, 17 battery cavity, 18 battery emblem  (from the battery PNG's alpha / cyan / red),
+       19 Origami ring = HUD temperature (2026-11-14): crDroid BatteryStyleOrigami's exact outline from
+          tools/art/origami_perimeter.svg, drawn in the SQUARE view ORIGAMI_VIEW (x0, y0, side) in vector units,
+       20 Origami face (eyes + smile = the ROM's charging "bolt"), tools/art/origami_face.svg, zoomed view FACE_VIEW.
 Encoding: R = 128 + clamp(d / range, -1, 1) * 127 with d = signed distance in cell px (negative inside);
           G = 255 inside the mask else 0;  B unused;  A = 255.
 Run WITHOUT python -I (scipy lives in the user site-packages).
@@ -21,7 +24,11 @@ from scipy import ndimage as ndi
 ROOT = Path(__file__).resolve().parents[1]
 GLYPHS = list("0123456789.") + ["☭", "⛧", "%", "°", "-"]
 BATT_START = len(GLYPHS)          # 16
-CELLS = BATT_START + 3            # 19
+ORIGAMI_CELL = BATT_START + 3     # 19
+FACE_CELL = ORIGAMI_CELL + 1      # 20
+CELLS = FACE_CELL + 1             # 21
+ORIGAMI_VIEW = (2.575, -3.5, 18.8)   # square view on the 20x12 vector: ink 3.75..20.2 x -0.21..12 centred (cutout.agsl ORI_*)
+FACE_VIEW = (7.4, 1.58, 9.2)         # the face is tiny (7.72..16.28 x 5.11..7.25): its own zoomed view (cutout.agsl FACE_*)
 RASTER = 512                      # work size before the EDT
 SYMBOL_FONTS = ["/usr/share/fonts/google-noto/NotoSansSymbols-Regular.ttf",
                 "/usr/share/fonts/google-noto-sans-symbols-fonts/NotoSansSymbols-Regular.ttf"]
@@ -91,6 +98,23 @@ def battery_masks(path):
     return out
 
 
+def origami_mask(svg_path, view=None):
+    """Render the ROM path (even-odd) at RASTER in `view` (default ORIGAMI_VIEW) with ImageMagick; mask = alpha."""
+    import re, subprocess, tempfile
+    src = Path(svg_path).read_text()
+    d = re.search(r'\sd="([^"]+)"', src).group(1)
+    x0, y0, side = view or ORIGAMI_VIEW
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{RASTER}" height="{RASTER}" viewBox="{x0} {y0} {side} {side}">'
+           f'<path fill-rule="evenodd" fill="#fff" d="{d}"/></svg>')
+    with tempfile.TemporaryDirectory() as t:
+        sp, pp = Path(t) / "o.svg", Path(t) / "o.png"
+        sp.write_text(svg)
+        subprocess.run(["magick", "-background", "none", str(sp), str(pp)], check=True)
+        a = np.array(Image.open(pp).convert("RGBA"))[:, :, 3]
+    assert a.shape == (RASTER, RASTER), a.shape
+    return a > 128
+
+
 def sdf_cell(mask, cell, rng):
     """mask at RASTER -> (R, G) arrays at cell size: R = encoded distance, G = inside."""
     d = ndi.distance_transform_edt(~mask) - ndi.distance_transform_edt(mask)   # px at RASTER, +outside
@@ -105,13 +129,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "shaders/live/cutout_shapes.png"))
     ap.add_argument("--battery", default=str(ROOT / "tools/art/battery_src.png"))
+    ap.add_argument("--origami", default=str(ROOT / "tools/art/origami_perimeter.svg"))
+    ap.add_argument("--origami-face", default=str(ROOT / "tools/art/origami_face.svg"))
     ap.add_argument("--cell", type=int, default=64)
     ap.add_argument("--range", type=int, default=8)
     a = ap.parse_args()
     cell, rng = a.cell, a.range
     storopia = font_scaled(None, False)
     symbols = font_scaled(SYMBOL_FONTS, True)
-    masks = [glyph_mask(ch, storopia, symbols) for ch in GLYPHS] + battery_masks(a.battery)
+    masks = [glyph_mask(ch, storopia, symbols) for ch in GLYPHS] + battery_masks(a.battery) + [origami_mask(a.origami), origami_mask(a.origami_face, FACE_VIEW)]
     img = np.zeros((cell + 1, CELLS * cell, 4), np.uint8)
     img[:, :, 3] = 255
     for i, m in enumerate(masks):
@@ -123,7 +149,7 @@ def main():
         adv = int(cols.max() - cols.min() + 1 + 2 * BEARING * cell) if len(cols) else cell // 2
         img[0, i, 0] = min(255, adv)
         img[0, i, 1] = int(round((rows.min() + rows.max() + 1) / 2)) if len(rows) else cell // 2   # G = ink centre y (flipV pivot)
-    for j, v in enumerate([cell, CELLS, BATT_START, rng]):
+    for j, v in enumerate([cell, CELLS, BATT_START, rng, ORIGAMI_CELL, FACE_CELL]):
         img[0, 100 + j, 0] = v
     Image.fromarray(img, "RGBA").save(a.out)
     print(f"{a.out}: {img.shape[1]}x{img.shape[0]} cells {CELLS} x {cell}px range {rng}px")

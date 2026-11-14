@@ -539,6 +539,44 @@ vec4 aquariumLayer(vec2 p, float x0, float baseY, float fill, vec3 col, float gl
     return over(ink(ring * s, col, 1.0), o);
 }
 
+// TEMP = Origami (BatteryStyleOrigami, 20 x 12 units; scope.md 2026-11-14, user: "lets maybe do Origami for temp"):
+// the ROM's exact cat-ear ring from SDF atlas cell 19 (make_sdf_atlas.py ORIGAMI_VIEW), water = the style's own fill
+// mask (rounded box 5..19 x 1.55..10.95, r 4.1) rising to `fill`, wavy surface like the old tank. w = ink width px.
+const float ORI_CELL = 19.0, ORI_VBS = 18.8;
+const vec2 ORI_VB0 = vec2(2.575, -3.5);
+// face (2026-11-14, user: "why does our origami cat have no face?"): the ROM's charging "bolt" = eyes + smile, always on;
+// dark where the water covers it (the ROM's bolt knockout), line colour above the water. Atlas cell 20, zoomed view.
+const float FACE_CELL = 20.0, FACE_VBS = 9.2;
+const vec2 FACE_VB0 = vec2(7.4, 1.58);
+vec4 origamiLayer(vec2 p, float x0, float w, float baseY, float fill, vec3 col, float glitch) {
+    float s = w / 16.45;                                             // px per unit (ink 3.75..20.2 x -0.21..12)
+    vec2 u = (vec2(p.x + glitchShift(p, glitch), p.y) - vec2(x0, baseY)) / s + vec2(3.75, 12.0);
+    if (u.x < 1.0 || u.x > 23.0 || u.y < -3.0 || u.y > 15.0) return vec4(0.0);
+    float C = shCell();
+    float ring = sdfCell(ORI_CELL, (u - ORI_VB0) / ORI_VBS * C) * ORI_VBS / C;   // units
+    vec4 o = halo(ring * s);
+    float aF = 0.0;
+    if (fill > 0.0) {
+        float mask = sdRBox(u, vec2(12.0, 6.25), vec2(7.0, 4.7), 4.1);
+        float wet = clamp(0.5 - (mask + 0.35) * s, 0.0, 1.0);           // water keeps a hair off the frame
+        float top = 10.95 - fill * 9.4;                              // empty .. brim (mask 1.55..10.95)
+        float back = top - 0.7 + 0.45 * sin(u.x * 0.9 - iTime * 1.6 + 1.7);
+        float front = top + 0.5 * sin(u.x * 1.15 + iTime * 2.1);
+        float aB = wet * smoothstep(-0.25, 0.25, (u.y - back) * s / 2.0) * 0.45;
+        aF = wet * smoothstep(-0.25, 0.25, (u.y - front) * s / 2.0) * 0.95;
+        o = over(vec4(col * aB, aB), o);
+        o = over(vec4(col * aF, aF), o);
+    }
+    vec2 fuv = (u - FACE_VB0) / FACE_VBS * C;
+    if (fuv.x > -2.0 && fuv.y > -2.0 && fuv.x < C + 2.0 && fuv.y < C + 2.0) {
+        float fd = sdfCell(FACE_CELL, fuv) * FACE_VBS / C * s;       // px
+        float fa = faceOf(fd);
+        vec3 fc = mix(col, HUD_DARK, aF);                            // knocked out of the water, ink above it
+        o = over(vec4(fc * fa, fa), o);
+    }
+    return over(ink(ring * s, col, 1.0), o);
+}
+
 // NET = Nothing OS dots (NothingDotWiFi, 15-unit box): 3-2-1 triangle, rows light from the tip; flipV = upload
 vec4 dotsLayer(vec2 p, float x0, float baseY, float fill, bool flipV, vec3 col, float glitch) {
     float s = iGlyphH / 12.55;                                       // dots ink 1.1..13.85 x 1.95..14.5
@@ -609,8 +647,9 @@ vec4 projLayer(int which, vec2 p, float cx, float env, vec3 col) {
     float scan = 0.85 + 0.15 * step(0.5, fract((p.y + iTime * 30.0) / 3.0));
     return vec4(l.rgb * scan, l.a) * env;
 }
-vec3 tempCol() { return iFill.y < 0.5 ? HUD_BLUE : (iFill.y < 1.5 ? PILL_A : HUD_RED); }
-vec3 netCol(float band) { return band < 0.5 ? HUD_BLUE : (band < 1.5 ? PILL_A : HUD_RED); }
+// low band = the palette cyan since 2026-11-14 (user: "the blue pops out heavily since it's not in my palette, cyan that")
+vec3 tempCol() { return iFill.y < 0.5 ? HUD_TEAL2 : (iFill.y < 1.5 ? PILL_A : HUD_RED); }
+vec3 netCol(float band) { return band < 0.5 ? HUD_TEAL2 : (band < 1.5 ? PILL_A : HUD_RED); }
 vec4 projections(vec2 p) {
     if (dot(iShow, vec4(1.0)) <= 0.0) return vec4(0.0);
     vec4 o = vec4(0.0), l;
@@ -622,7 +661,7 @@ vec4 projections(vec2 p) {
 }
 
 // -- the Tix clock: groups [3][9][6][9] as 3-high pip columns; lit count = the digit; batted pips roll along the rail --
-const float PIP_R = 3.5, PIP_PITCH = 10.0, GROUP_GAP = 7.0;   // 2026-11-10 12:40 smaller: 111 x 30 (was 5 / 14 / 10 = 156 x 42); HudState.TIX_W must match
+const float PIP_R = 4.9, PIP_PITCH = 14.0, GROUP_GAP = 9.8;   // = 3.5 / 10 / 7 x HudState.HUD_K 1.4 (2026-11-14: 155 x 42; 11-10 12:40 had shrunk it to 111 x 30); TIX_W must match
 float groupSize(int g) { return g == 0 ? 3.0 : (g == 1 ? 9.0 : (g == 2 ? 6.0 : 9.0)); }
 vec4 tixLayer(vec2 p, float x0, float baseY, float glitch) {
     float tick = floor(iTime * 24.0);
@@ -674,7 +713,7 @@ vec4 hudObjects(vec2 p) {
         float x0 = iObjX[i], w = iObjW[i], gl = iObjGlitch[i];
         if (q.x < x0 - 40.0 || q.x > x0 + w * 2.0 + 40.0) continue;
         vec4 l;
-        if (i == 0) l = aquariumLayer(q, x0, baseY, iFill.x, tempCol(), gl);
+        if (i == 0) l = origamiLayer(q, x0, w, baseY, iFill.x, tempCol(), gl);          // aquariumLayer until 2026-11-14
         else if (i == 1) l = dotsLayer(q, x0, baseY, iFill.z, false, netCol(iNetBand.x), gl);           // download: tip points down      // down: fills from the top
         else if (i == 2) l = dotsLayer(q, x0, baseY, iFill.w, true, netCol(iNetBand.y), gl);         // upload: flipped, tip up   // up (flipped): from the bottom
         else if (i == 3) l = batteryLayer(q, x0, w, baseY, gl);
@@ -685,6 +724,7 @@ vec4 hudObjects(vec2 p) {
 }
 
 vec4 railLayer(vec2 p) {
+    return vec4(0.0);   // 2026-11-14 user: "get rid of the green line underneath the symbols" (rail + projector dots off)
     if (iRail.w <= 0.0 && iObjW[4] <= 0.0) return vec4(0.0);
     float a = holoLine(p, iRail.x, iRail.y, iRail.z) * 0.9;
     // projector dots under each object
@@ -693,6 +733,15 @@ vec4 railLayer(vec2 p) {
         a = max(a, (1.0 - smoothstep(0.0, 3.0, length(p - vec2(cx, iRail.z)))) * 0.9);
     }
     return vec4(HOLO * a, a);
+}
+
+// holo overlay for the rail objects (2026-11-14, user: "a bit more like holo overlay, slight transparency, subtle
+// scanlines"): 80 % opacity, every 3rd row dimmed. Static on purpose: moving lines would force full-rate redraws.
+const float HOLO_ALPHA = 0.8, SCAN_DIM = 0.35;
+vec4 holoLook(vec4 c, vec2 p) {
+    float row = mod(floor(p.y), 3.0);
+    float scan = row < 1.0 ? 1.0 - SCAN_DIM : 1.0;
+    return c * (HOLO_ALPHA * scan);                                   // premultiplied: scale colour and alpha together
 }
 
 half4 main(vec2 p) {
@@ -704,7 +753,7 @@ half4 main(vec2 p) {
         vec4 cb = vec4(c.rgb * 0.6, c.a);
         o = vec4(cb.rgb + o.rgb * (1.0 - cb.a), cb.a + o.a * (1.0 - cb.a));
     }
-    vec4 ob = hudObjects(p);
+    vec4 ob = holoLook(hudObjects(p), p);
     o = vec4(ob.rgb + o.rgb * (1.0 - ob.a), ob.a + o.a * (1.0 - ob.a));
     if (iCatLane >= 0.5) o = vec4(c.rgb + o.rgb * (1.0 - c.a), c.a + o.a * (1.0 - c.a));
     vec4 pj = projections(p);

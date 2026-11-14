@@ -30,7 +30,16 @@ import android.view.WindowManager;
 public final class CutoutFx implements Choreographer.FrameCallback {
     static final ShaderFile FILE = new ShaderFile("cutout.agsl", "cutout.txt");
     public static final int BAND_H = 330;
-    static final float RIGHT_EDGE = 1208f;             // HUD rail end inside the 157 px corner arc: at the objects' top (y 31) the glass ends at x 1216 (was 1268 -> clock clipped, user 2026-11-10 12:40)
+    // HUD rail end inside the screen's 157 px top-right corner arc, at the height of the tallest object's top row
+    // (2026-11-14: HUD_K 1.4 raised the clock's top pips to y ~18, where the glass ends at x ~1198 -> its top-right pip
+    // was clipped at the old fixed 1208; was 1268 before 2026-11-10 12:40). Keep CORNER_MARGIN px clear of the arc.
+    static final float CORNER_R = 157f, SCREEN_W = 1280f, CORNER_MARGIN = 6f;
+    private float hudRight = 1192f;
+    static float rightEdge(float topY) {
+        float dy = Math.max(0f, CORNER_R - topY);
+        float glass = SCREEN_W - CORNER_R + (float) Math.sqrt(Math.max(0f, CORNER_R * CORNER_R - dy * dy));
+        return glass - CORNER_MARGIN;
+    }
     private static final int IDLE_FPS = 12;
     private static final int MAX_CHARS = 64;      // full filename, it scrolls (user 2026-11-09)
     private static CutoutFx instance;
@@ -492,7 +501,9 @@ public final class CutoutFx implements Choreographer.FrameCallback {
 
         // ---- HUD v1: data -> HudState -> uniforms (scope.md 2026-11-10) ----
         float ringRight = b != null ? b.right : 701f;
-        hud.geometry(ringRight, cat.floorY(), RIGHT_EDGE);
+        // the clock is the object in the corner: its top pip row starts 3 pip pitches (10 px x HUD_K) above its base
+        hudRight = rightEdge(cat.floorY() - 2f - 30f * dev.marx.shaderfx.hud.HudState.HUD_K);
+        hud.geometry(ringRight, cat.floorY(), hudRight);
         float temp = dbgTemp != null ? dbgTemp : StatusBarFx.tempC();
         boolean online = dbgNet != null || net.connected();
         double dn = dbgNet != null ? dbgNet[0] : online ? net.downBps() : -1, upv = dbgNet != null ? dbgNet[1] : online ? net.upBps() : -1;
@@ -519,7 +530,7 @@ public final class CutoutFx implements Choreographer.FrameCallback {
             s.setInputShader("iShapes", sh);
             FILE.set("iShapesSize", shapes.width(), shapes.height());
         }
-        FILE.set("iRail", ox[0] - 10f, RIGHT_EDGE, cat.floorY(), 0.85f);
+        FILE.set("iRail", ox[0] - 10f, hudRight, cat.floorY(), 0.85f);
         FILE.setArray("iObjX", ox);
         FILE.set("iGlyphH", hud.symH());                 // HUD v2: symbol INK height
         float[] fl = hud.fills(), shw = hud.showEnv(now);

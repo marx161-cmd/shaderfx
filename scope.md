@@ -887,3 +887,28 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
 ## 2026-11-11 20:25 — ONE NEKO step 2 DONE (Termux)
 - termux-app: TerminalView sends CursorAnchorInfo; Termux cursor pet retired by config (cursor= commented in
   ~/.termux/pets/pets.properties). Live OK: prompt, typing, Enter, home on BACK. Caza + MicroBot stay in Termux.
+
+## 2026-11-14 — temperature symbol: Aquarium tank -> Origami (user: "lets maybe do Origami for temp then i guess")
+- Picked from the crDroid icon gallery (artifact XtyXuXHoVnZLQtAAtf4qYm): BatteryStyleOrigami (vendor/themes/apks), 20 x 12
+  units. Outline too curvy for hand SDFs -> exact ROM path rasterised into SDF atlas cell 19 (make_sdf_atlas.py
+  ORIGAMI_VIEW square view, tools/art/origami_perimeter.svg; cells 0-18 byte-identical). Water = the style's own fill mask
+  (rounded box 5..19 x 1.55..10.95 r 4.1), wavy surface kept from the tank; level/colour rule unchanged.
+- HudState.TEMP_W = 16.45 * BATT_H / 12.21 (landscape, battery height). Installed APK -> SystemUI restart (no PiP) ->
+  push cutout + atlas; status OK; screenshot: cat-ear frame, blue, filled. Old shader: keep/cutout-pre-origami-20261114.agsl.
+- Same night, user: "could we make them larger because it looks they only use half the available height": one scale
+  HudState.HUD_K = 1.4 for every rail object (SYM_H 47.6, BATT_H 39.2, battery width from BATT_H, Tix 155 x 42 =
+  cutout.agsl PIP_R/PIP_PITCH/GROUP_GAP x 1.4). Readout digits (GLYPH_H 30) unchanged. Installed + pushed, OK; objects
+  now span ~y 12..60 above the rail at 62; neko still fits left of them.
+- Then (user: "the top right dot of the right most clock cell is cut off, move it ever so slightly leftward, like
+  everything"): the fixed CutoutFx.RIGHT_EDGE 1208 was sized for object tops at y 31; with HUD_K the clock's top pip row
+  starts at y ~18 where the 157 px corner arc ends at x ~1198. Now CutoutFx.rightEdge(topY) = arc x at the CLOCK's top
+  row - 6 px margin (= ~1190; rail end follows). Rightmost ink 1204 -> 1188, screenshot OK. APK only (no shader change).
+- Then (user: blue "pops out heavily since it's not in my palette, cyan that"; "get rid of the green line underneath";
+  "more like holo overlay, slight transparency, subtle scanlines"): low band of tempCol/netCol = HUD_TEAL2 #66FFE8 (was
+  HUD_BLUE #3B85FF); railLayer returns nothing (rail + projector dots off; iRail still set for the code below it);
+  holoLook() on hudObjects: 80 % opacity, every 3rd row 35 % dimmer, STATIC (moving lines would force full-rate redraws).
+  Shader only, pushed OK, screenshot checked.
+- Then (user: "why does our origami cat have no face? xD"): the face is the ROM's config_batterymeterBoltPath (eyes + smile,
+  shown only while charging in crDroid). Now always on: SDF atlas cell 20 (tools/art/origami_face.svg, zoomed FACE_VIEW
+  7.4/1.58/9.2 so the 8.6 x 2.1-unit face stays sharp; cells 0-19 identical), drawn in origamiLayer dark where the water
+  covers it (the ROM's bolt knockout), line colour above. Pushed OK, screenshot: face visible.
