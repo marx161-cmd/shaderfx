@@ -109,3 +109,12 @@ Screen-off notes: the shader gets `opacity` and `gamma` from ColorFade, which ar
 time; use `f = sqrt(1-opacity); p = acos(1-2f)/pi` for the elapsed fraction (see
 `shaders/live/screen_off.frag`). Design rules that have held up: warp the real content, never
 replace it with synthetic colour; one big event per open beats subtle/rare; hard cuts, not slides.
+
+## Credits & licence
+
+- `cutout/` (punch-hole download ring) is ported from
+  [hxreborn/punch-hole-download-progress](https://github.com/hxreborn/punch-hole-download-progress) (GPL-3.0).
+- The status-bar cat's sprite tooling reads [oneko](https://en.wikipedia.org/wiki/Neko_(software))-style skins;
+  no skin or sprite images are included — each skin's own `skin.xml` names its author.
+- Hooks via LSPosed / Xposed API.
+- This module: GPL-3.0-or-later (see `LICENSE`). Built for one rooted Pixel 10 Pro on crDroid; proof of concept, not maintained.
