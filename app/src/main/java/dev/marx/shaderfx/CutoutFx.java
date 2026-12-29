@@ -122,6 +122,18 @@ public final class CutoutFx implements Choreographer.FrameCallback {
         return live;
     }
 
+    /** CLEAN BAR (BarHide): the ring window and the cat's follower window go with the bar */
+    static void setHidden(boolean h) {
+        CutoutFx i = instance;
+        if (i == null) return;
+        i.view.post(() -> {
+            try {
+                i.view.setAlpha(h ? 0f : 1f);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     public static void attach(Context c, RingSource src) {
         ring = src;
         if (instance != null) return;

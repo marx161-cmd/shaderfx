@@ -105,6 +105,9 @@ Rebuild/install the module from comrade:
     adb -s 100.69.13.12:5555 shell 'su -c "kill $(pidof com.android.systemui)"'   # SystemUI hooks reload
     # the screen-off hook lives in system_server: it reloads at the next reboot
 
+Screen-off needs the always-on display OFF (`settings put secure doze_always_on 0`): with it on, SystemUI draws the
+screen-off itself and ColorFade (this shader) never runs.
+
 Screen-off notes: the shader gets `opacity` and `gamma` from ColorFade, which are NOT linear in
 time; use `f = sqrt(1-opacity); p = acos(1-2f)/pi` for the elapsed fraction (see
 `shaders/live/screen_off.frag`). Design rules that have held up: warp the real content, never

@@ -21,7 +21,9 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
  *    instead of the framework's raw resources. Missing file -> stock source.
  *  - ColorFade.prepare(): MODE_FADE (the "Fade" setting) normally skips GL entirely; rewrite it
  *    to MODE_COOL_DOWN so the real shader path runs.
- *  - DisplayPowerController.mColorFadeOffAnimator: 1200 ms, Fade mode only.
+ *  - DisplayPowerController.mColorFadeOffAnimator: Fade mode only; length in ms from
+ *    screen_off_ms.txt in the live dir (read at every screen change, 300..6000, default 1200;
+ *    2026-12-03, so the length can be tuned without a rebuild + reboot).
  *
  * Constants are hard-coded from source: R8 folds and prunes the framework's static finals
  * (DisplayPowerController.SCREEN_OFF_FADE=0; ColorFade MODE_COOL_DOWN=1, MODE_FADE=2).
@@ -32,7 +34,8 @@ public class ColorFadeHook implements IXposedHookLoadPackage {
     private static final String TAG = ShaderFx.TAG;
     private static final File FRAG = new File(ShaderFile.DIR, "screen_off.frag");
     private static final File VERT = new File(ShaderFile.DIR, "screen_off.vert");
-    private static final long CUSTOM_DURATION_MS = 1200L;
+    private static final File DURATION = new File(ShaderFile.DIR, "screen_off_ms.txt");
+    private static final long DEFAULT_DURATION_MS = 1200L;
     private static final int SCREEN_OFF_FADE = 0;
     private static final int COLOR_FADE_MODE_COOL_DOWN = 1;
     private static final int COLOR_FADE_MODE_FADE = 2;
@@ -69,7 +72,7 @@ public class ColorFadeHook implements IXposedHookLoadPackage {
         try {
             if (XposedHelpers.getIntField(dpc, "mScreenOffAnimation") != SCREEN_OFF_FADE) return;
             Object a = XposedHelpers.getObjectField(dpc, "mColorFadeOffAnimator");
-            if (a instanceof ValueAnimator) ((ValueAnimator) a).setDuration(CUSTOM_DURATION_MS);
+            if (a instanceof ValueAnimator) ((ValueAnimator) a).setDuration(durationMs());
         } catch (Throwable t) {
             Log.w(TAG, "screen-off: could not set duration", t);
         }
@@ -119,6 +122,17 @@ public class ColorFadeHook implements IXposedHookLoadPackage {
             Log.i(TAG, "screen-off: readFile hook installed");
         } catch (Throwable t) {
             Log.e(TAG, "screen-off: readFile hook failed", t);
+        }
+    }
+
+    private static long durationMs() {
+        String s = read(DURATION);
+        if (s == null) return DEFAULT_DURATION_MS;
+        try {
+            long v = Long.parseLong(s.trim());
+            return Math.max(300L, Math.min(6000L, v));
+        } catch (NumberFormatException e) {
+            return DEFAULT_DURATION_MS;
         }
     }
 

@@ -912,3 +912,45 @@ Gaps PROPOSED 28 px; total ~ 190+70+95+70+3*28 = 509 px of the ~525 available ->
   shown only while charging in crDroid). Now always on: SDF atlas cell 20 (tools/art/origami_face.svg, zoomed FACE_VIEW
   7.4/1.58/9.2 so the 8.6 x 2.1-unit face stays sharp; cells 0-19 identical), drawn in origamiLayer dark where the water
   covers it (the ROM's bolt knockout), line colour above. Pushed OK, screenshot: face visible.
+
+## 2026-11-23 CLEAN BAR (user: "my entire lower area is already cleaned ... really everything ... stay hidden until I bring it back")
+BarHide.java: a TAP on the status bar's left corner hides the WHOLE top band -- the bar's content and everything
+statusbar.agsl paints (View.setTransitionAlpha(0) on PhoneStatusBarView: touches still arrive, the shade still pulls
+down), the cutout ring window (CutoutFx.setHidden), the cat's follower window (NekoFollower) and crDroid's island pill
+(Settings.Secure ax_dynamic_bar_enabled 0, the old value kept in Global shaderfx_bar_pill_prev). The next tap on the
+corner brings all of it back; nothing else does (no event shows it). State: Settings.Global shaderfx_bar_hidden,
+restored after a SystemUI restart. Tap corner: shown = the left 7 % of the bar (the island pill starts at x ~105 of 1280
+and must keep its own tap) or up to a visible left clock's right edge; hidden = the left 22 %.
+Tested by adb taps at (70, 34): HIDDEN -> pill setting 0, bar empty in the screenshot; SHOWN -> pill 1, all back.
+Not committed.
+GESTURE CHANGED twice the same morning (user): the left-corner tap was "almost impossible to hit"; a swipe left from
+the pill's edge opened the notification; FINAL = a TAP on the RIGHT part of the bar (x >= 78 % of the width, the
+dot-matrix clock). ViewGroup.dispatchTouchEvent is hooked too (filtered to the bar) so a child cannot keep the events.
+Tested by adb: tap (1110, 34) hides, again shows; a tap on the left side does nothing.
+
+## 2026-12-03 -- screen-off SHATTER (user: v3 "still a bit weak"; picked shatter with glitching crack lines; may last 2-3x longer)
+Why v3 was weak (offline render captures/screen_off-20261203-192314.png): its second half is 1-3 px torn specks (breaks our own
+"no grain finer than ~6 px" rule, which came later), nothing travels across the screen, and on dark screens it has no material.
+NEW `shaders/wip/screen_off-shatter-v2.frag` (v1 = same with earlier timing): Voronoi shards (~200 px) crack from an impact point
+(0.50, 0.58); the cracks are glitching lines (stepped per-segment flicker, RGB split across the crack, datamosh row shifts near
+it, cyan / magenta light of their own so dark screens get an event); shards then detach in order of distance from the impact,
+tilt, drop half a cell and shrink away into the dark with a glitching lit rim. Stateless: per pixel the 3x3 nearby shards'
+transforms are inverted (shrink + small drift never reaches beyond one cell). Every shard shows the real screenshot (warp, never
+replace). Offline: captures/shatter-v2-*.png (on captures/shot_terminal_20261203.png). PowerVR compile OK (shaderfx check).
+PUSHED LIVE 19:37 (v3 stays in keep/screen_off-content-gradient-v3-20261023.frag; way back: `shaderfx restore screen_off` or
+`shaderfx push screen_off shaders/keep/screen_off-content-gradient-v3-20261023.frag`).
+DURATION: ColorFadeHook now reads `screen_off_ms.txt` in the live dir at every screen change (300..6000, default 1200), so
+the length is tunable without a rebuild. Module built + installed 19:36; the system_server hook loads at REBOOT only -> until
+the next reboot it stays 1200 ms. File set to 2400 (2x). The shader is timed in fractions, so a longer length = slower.
+2026-12-03 19:45 owner on v2: "they look very uniformly and orderly" -> v3 `shaders/wip/screen_off-shatter-v3.frag` PUSHED LIVE:
+log-polar Voronoi around the impact (17 rays, conformal KA = 17/2pi, R0 48 px core): radial cracks + rings, splinters near the
+impact, big slabs far out; seeds jittered 0.04..0.96; crack width x0.4..2.2, brightness x0.35..1.65 and colour (cyan / magenta /
+white) per segment; break-off order only roughly by distance (jitter 0.16, ~14 % stubborn shards +0.14); shards also blown
+outward. Offline captures/shatter-v3b-*.png.
+2026-12-04 owner VERDICT on the real screen: shatter v3 "screen off is great" -> APPROVED, stays live. Copy kept as
+shaders/keep/screen_off-shatter-v3-20261203.frag. No further screen-off work planned.
+
+## 2026-12-29 heal-all
+Screen-off shader "not running": doze_always_on was 1 -> SystemUI controls the screen-off, ColorFade never runs. Set to 0.
+BarHide now watches Settings.Global shaderfx_bar_hidden, so `settings put global shaderfx_bar_hidden 0|1` works from outside
+(used by Cybersyn's heal_all.sh). Installed + tested both ways. Missing neko = she was down by the text cursor, as designed.

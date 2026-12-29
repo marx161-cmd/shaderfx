@@ -9,212 +9,191 @@ uniform float gamma;                  // display shaping
 varying vec2 UV;
 
 // =====================================================================
-//  v3 (2026-10-23): same look as v2, but progress is now real elapsed time
-//  (see main()) and the framework gamma only acts in the blackout.
+//  SHATTER v3 (2026-12-03): glass-like layout. v2 looked "uniform and orderly"
+//  (owner): shards now live on a LOG-POLAR Voronoi around the impact = radial cracks
+//  + rings, splinters near the impact, big slabs far out (conformal map, so shards
+//  stay roughly square and crack widths convert to px by r/KA). Plus per-shard and
+//  per-crack randomness (width, brightness, colour, break-off order, flight). The screen cracks from an impact point, the
+//  cracks are GLITCHING lines (stepped flicker, RGB split, datamosh shift),
+//  then the shards break off one by one -- nearest the impact first --
+//  tilt, drop and fall AWAY into the dark (shrink toward their own centre).
 //
-//  Screen-off dissolve -- torn / glitched / smeared, all of it derived
-//  from the screenshot. No synthetic pattern is drawn anywhere.
+//  Rules carried over from the earlier screen-off work:
+//   * warp the real content, never replace it: every shard shows the real
+//     screenshot, moved; only the crack light is our own colour (so dark
+//     screens still get a visible event).
+//   * nothing finer than ~6 px moves on its own (no grain / snow).
+//   * one big readable motion (physicality over detail).
+//   * no clock uniform: everything is a function of p = real elapsed time.
+//   * stateless: shard positions are analytic in p; for each pixel we search
+//     the 3x3 nearby shards and invert their transform (shrinking + small
+//     drift never makes a shard reach further than one cell).
 //
-//  TWO THINGS THE PREVIOUS VERSION GOT WRONG:
-//
-//  1. KEY DISTRIBUTION. It weighted the reveal key 0.95 toward edge
-//     strength. On a UI screenshot, edge strength is a spike at zero with
-//     a thin tail -- so the instant the threshold cleared that spike,
-//     ~90% of the screen died within a few frames, leaving thin lines on
-//     black for the remaining second. A reveal key has to be roughly
-//     SPREAD over 0..1 or the dissolve is a step function. Now:
-//     pow(edge, 0.45) to lift the crushed low end, plus a genuinely
-//     high-frequency grain term at real weight. Frequency matters -- a
-//     low-frequency smooth field driving reveal timing is a travelling
-//     wave by construction. At ~13 cycles across the screen it reads as
-//     grain instead.
-//
-//  2. DISSOLVED != BLACK. `col *= alive` discarded most of the frame in
-//     the first 200ms. Dissolved area now becomes TORN MATERIAL: the
-//     screenshot block-displaced, per-channel split and dripping. It
-//     persists and keeps moving through the whole animation, thinning
-//     gradually, and only the final 10% blacks it out.
-//
-//  MOVEMENT WITHOUT A CLOCK. There is no time uniform, so everything is
-//  keyed to progress. The glitch reseeds on floor(p * GLITCH_STEPS) --
-//  discrete, ~46ms apart. Stepped rather than smooth is what makes
-//  tearing read as digital rather than as a slide.
-//
-//  Phases (p = 1 - opacity, 1200ms):
-//    0.00-0.12  near-untouched. At p=0 the output is the screenshot exactly.
-//    0.12-0.55  tearing starts in flat areas, channels begin separating
-//    0.40-0.90  broad sweep; torn material fills the frame and drips
-//    0.90-1.00  blackout, and only here
+//  Timeline (p = real elapsed fraction; length set by the hook):
+//    0.00-0.03  untouched
+//    0.03-0.22  impact flash + cracks race outward, glitching
+//    0.18-0.73  shards detach in order of distance from the impact
+//    each shard: falls for FALL_LEN (tilt, drop, shrink, dim, glowing rim)
+//    0.93-1.00  last light out, black
 // =====================================================================
 
-// ---------------- timeline ----------------
-#define DISSOLVE_END   0.90
-#define BLACK_START    0.90
-#define GLITCH_STEPS  26.0   // discrete glitch reseeds across the animation
+#define NRAYS       17.0              // shards around the impact (per ring)
+#define KA          2.7056            // = NRAYS / 2pi: conformal (square-ish shards)
+#define R0          48.0              // px, the splinter core around the impact
+#define IMPACT      vec2(0.47, 0.61)  // UV of the impact (y up), a bit off-centre
+#define T_IMPACT    0.03
+#define T_CRACKED   0.24              // cracks reach the farthest corner
+#define T_DETACH0   0.17
+#define DETACH_SPAN 0.42
+#define DETACH_JIT  0.16              // big: break-off order is only roughly by distance
+#define FALL_LEN    0.27
+#define T_BLACK     0.95
 
-// ---------------- structure detection ----------------
-#define GRAD_RAD_MIN   1.5
-#define GRAD_RAD_MAX   5.0
-#define EDGE_GAIN      7.0
-#define EDGE_CURVE     0.45  // <1 spreads the crushed low end. Key knob.
-#define GRAIN_FREQ    13.0   // high on purpose -- low frequency = wave bug
-#define GRAIN_W        0.30
+#define CRACK_W     2.0               // px, core of a crack line (x 0.4 .. 2.2 per segment)
+#define CRACK_GLOW  8.0               // px, glow falloff
+#define RIM_W       3.0               // px, lit rim of a falling shard
+#define SPIN        1.3               // rad, max tilt while falling
+#define DROP        0.7               // shard sizes, max drop while falling
+#define PUSH        0.35              // shard sizes, blown outward from the impact
+#define SHRINK      0.93
+#define GLITCH_STEPS 40.0
+#define CHROMA_PX   7.0
+#define MOSH_PX     26.0
+#define DOWN        -1.0              // UV y direction of "down" (same as v3's DRIP_DIR)
 
-// ---------------- tearing / smear ----------------
-#define TEAR_PX      150.0   // horizontal block displacement, max
-#define GLITCH_BANDS  34.0   // horizontal band count
-#define GLITCH_DENS    0.75  // fraction of bands torn at full progress
-#define DRIP_PX       90.0   // vertical drip of dead material
-#define DRIP_DIR      -1.0   // flip to +1.0 if the drip runs upward
-#define STREAK_PX     70.0   // live-layer trail length
-#define CHROMA_PX     14.0   // per-channel separation in dead material
-#define DEAD_FLOOR     0.40  // how much dead material survives to the end
-#define EXPOSURE       1.9   // mid-dissolve brightness lift
-
-float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-vec3  fetch(vec2 uv){ return texture2D(texUnit, clamp(uv, 0.0, 1.0)).rgb; }
-float lumAt(vec2 uv){ return luma(fetch(uv)); }
-
-float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-
-float vnoise(vec2 p){
-    vec2 i = floor(p), f = fract(p);
-    vec2 u = f*f*(3.0 - 2.0*f);
-    return mix(mix(hash(i),                 hash(i + vec2(1.0, 0.0)), u.x),
-               mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), u.x), u.y);
+vec3 fetch(vec2 uv){ return texture2D(texUnit, clamp(uv, 0.0, 1.0)).rgb; }
+float hash1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec2  hash2(vec2 p){
+    return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
 }
+vec2 wrapC(vec2 c){ return vec2(c.x, mod(c.y, NRAYS)); }          // cell id with the angle wrapped
 
-float fbm3(vec2 p){
-    float v = 0.0, a = 0.5;
-    for (int i = 0; i < 3; i++){ v += a*vnoise(p); p = p*2.07 + 11.3; a *= 0.52; }
-    return v * 1.117;
+// screen px <-> log-polar "w" space around the impact
+vec2 toW(vec2 x, vec2 imp){
+    vec2 d = x - imp;
+    float r = max(length(d), R0);
+    return vec2(log(r / R0) * KA, (atan(d.y, d.x) / 6.2831853 + 0.5) * NRAYS);
 }
-
-// saturation only, never hue rotation -- pushing a pixel's own hue keeps it
-// recognisably part of the UI; rotating it makes the colour ours.
-vec3 satPush(vec3 c, float s){ return mix(vec3(luma(c)), c, s); }
-
-vec2 contentGradient(vec2 uv, vec2 rad){
-    float tl = lumAt(uv + vec2(-rad.x,  rad.y));
-    float tc = lumAt(uv + vec2( 0.0,    rad.y));
-    float tr = lumAt(uv + vec2( rad.x,  rad.y));
-    float ml = lumAt(uv + vec2(-rad.x,  0.0));
-    float mr = lumAt(uv + vec2( rad.x,  0.0));
-    float bl = lumAt(uv + vec2(-rad.x, -rad.y));
-    float bc = lumAt(uv + vec2( 0.0,   -rad.y));
-    float br = lumAt(uv + vec2( rad.x, -rad.y));
-
-    float gx = (tr + 2.0*mr + br) - (tl + 2.0*ml + bl);
-    float gy = (tl + 2.0*tc + tr) - (bl + 2.0*bc + br);
-    return vec2(gx, gy) * 0.25;
+vec2 fromW(vec2 w, vec2 imp){
+    float r = R0 * exp(w.x / KA);
+    float a = (w.y / NRAYS - 0.5) * 6.2831853;
+    return imp + r * vec2(cos(a), sin(a));
 }
+vec2 seedW(vec2 c){ return c + 0.04 + 0.92 * hash2(wrapC(c)); }
 
-// Live layer: 7-tap smear along the edge tangent, mild chromatic bias.
-vec3 streak(vec2 uv, vec2 dir, float lenPx, vec2 texel){
-    vec3 acc  = vec3(0.0);
-    vec3 wsum = vec3(0.0);
-    for (int i = 0; i < 7; i++){
-        float f = (float(i) / 6.0) * 2.0 - 1.0;
-        vec3 s = fetch(uv + dir * (f * lenPx) * texel);
-        vec3 w = vec3(max(0.0, 1.0 - abs(f - 0.35) * 1.5),
-                      max(0.0, 1.0 - abs(f)        * 1.3),
-                      max(0.0, 1.0 - abs(f + 0.35) * 1.5));
-        acc  += s * w;
-        wsum += w;
+void voro(vec2 w, out vec2 c1, out vec2 c2, out float d1, out float d2){
+    vec2 b = floor(w);
+    d1 = 1e9; d2 = 1e9; c1 = b; c2 = b;
+    for (int j = -1; j <= 1; j++){
+        for (int i = -1; i <= 1; i++){
+            vec2 c = b + vec2(float(i), float(j));
+            float d = length(seedW(c) - w);
+            if (d < d1){ d2 = d1; c2 = c1; d1 = d; c1 = c; }
+            else if (d < d2){ d2 = d; c2 = c; }
+        }
     }
-    return acc / max(wsum, vec3(1e-4));
 }
+float edgeDistW(vec2 w, vec2 a, vec2 b){ return abs(dot(w - 0.5 * (a + b), normalize(b - a))); }
+bool sameCell(vec2 a, vec2 b){ vec2 d = abs(wrapC(a) - wrapC(b)); return d.x < 0.5 && (d.y < 0.5 || d.y > NRAYS - 0.5); }
 
-// Dead layer: 3 taps, each channel fetched at its OWN displacement, so the
-// image genuinely separates into red/green/blue ghosts instead of merely
-// being weighted toward them.
-vec3 tornSample(vec2 uv, vec2 dir, float lenPx, float chromaPx, vec2 texel){
-    vec3 acc = vec3(0.0);
-    for (int i = 0; i < 3; i++){
-        float f = float(i) - 1.0;                    // -1, 0, 1
-        vec2 o = dir * (f * lenPx) * texel;
-        vec2 cs = dir * chromaPx * texel;
-        acc.r += fetch(uv + o + cs).r;
-        acc.g += fetch(uv + o).g;
-        acc.b += fetch(uv + o - cs).b;
-    }
-    return acc / 3.0;
+float detachT(vec2 c, float rings){
+    vec2 h = hash2(wrapC(c) + 7.1);
+    float dn = clamp(seedW(c).x / rings, 0.0, 1.0);
+    float t = T_DETACH0 + DETACH_SPAN * pow(dn, 0.8) + DETACH_JIT * h.x;
+    t += 0.14 * step(0.86, h.y);                               // a few stubborn shards hang on
+    return min(t, 0.97 - FALL_LEN);
 }
+vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
 
 void main(){
     vec2 texel = fwidth(UV);
-    // ---- real time, not the framework's shaped value ------------------
-    // ColorFade feeds opacity = 1 - f^2 where f = AccelerateDecelerate(t)
-    // = (1 - cos(pi t)) / 2  (ObjectAnimator default interpolator, verified
-    // in DisplayPowerController / ColorFade.draw() 2026-10-23). Invert both
-    // so p is the elapsed fraction of the 1200 ms. Without this the whole
-    // dissolve sat in the last third of the animation.
+    vec2 res   = 1.0 / max(texel, vec2(1e-6));
+    vec2 x     = UV * res;
+    vec2 imp   = IMPACT * res;
+    float maxR = length(max(imp, res - imp));
+    float rings = log(maxR / R0) * KA;
+
     float f = sqrt(clamp(1.0 - opacity, 0.0, 1.0));
     float p = acos(clamp(1.0 - 2.0 * f, -1.0, 1.0)) / 3.14159265;
-
-    float pa    = pow(clamp(p / DISSOLVE_END, 0.0, 1.0), 1.15);
-    float black = smoothstep(BLACK_START, 1.0, p);
-
-    // ---- structure ------------------------------------------------------
-    vec2 gradRad = texel * mix(GRAD_RAD_MIN, GRAD_RAD_MAX, pa);
-    vec2 g     = contentGradient(UV, gradRad);
-    float gLen = length(g);
-    vec2 gDir  = gLen > 1e-6 ? g / gLen : vec2(0.0, 1.0);
-    vec2 tDir  = vec2(-gDir.y, gDir.x);
-    float edgeRaw = clamp(gLen * EDGE_GAIN, 0.0, 1.0);
-    float edge    = pow(edgeRaw, EDGE_CURVE);   // spread, do not leave linear
-
-    // ---- glitch clock: discrete, so tearing pops rather than slides -----
     float gs = floor(p * GLITCH_STEPS);
-    float band   = floor(UV.y * GLITCH_BANDS + hash(vec2(gs, 3.7)) * 9.0);
-    float bh     = hash(vec2(band, gs));
-    float active = step(1.0 - GLITCH_DENS * pa, hash(vec2(band * 1.7, gs * 0.31)));
-    float tear   = (bh - 0.5) * 2.0 * active;
 
-    // flat areas tear far, structured areas resist -- so text holds its
-    // shape while backgrounds shred around it
-    float resist = mix(1.0, 0.25, edge);
-    vec2 tearOff = vec2(tear * TEAR_PX * pa * pa * resist, 0.0) * texel;
+    // ---- which shard covers this pixel now? (3x3 in w space, invert each transform)
+    vec2 b = floor(toW(x, imp));
+    float bestU = 2.0;
+    vec2 bestCell = b, bestY = x;
+    for (int j = -1; j <= 1; j++){
+        for (int i = -1; i <= 1; i++){
+            vec2 c  = b + vec2(float(i), float(j));
+            vec2 sW = seedW(c);
+            vec2 s  = fromW(sW, imp);
+            float L = length(s - imp) / KA + 6.0;                // this shard's size, px
+            vec2 h  = hash2(wrapC(c) + 3.3);
+            float u = clamp((p - detachT(c, rings)) / FALL_LEN, 0.0, 1.0);
+            float e = u * u;
+            float k = 1.0 - SHRINK * e;
+            float a = (h.x - 0.5) * 2.0 * SPIN * e;
+            vec2 out_ = normalize(s - imp + 1e-3);
+            vec2 drift = (vec2((h.y - 0.5) * 0.8, DOWN) * DROP + out_ * PUSH * (0.3 + h.x)) * L * e;
+            vec2 y = rot(x - s - drift, -a) / max(k, 0.02) + s;
+            vec2 c1, c2; float d1, d2;
+            voro(toW(y, imp), c1, c2, d1, d2);
+            if (sameCell(c1, c) && u < bestU){ bestU = u; bestCell = c; bestY = y; }
+        }
+    }
 
-    float drip = DRIP_PX * pa * pa * resist
-               * (0.35 + 0.65 * hash(vec2(floor(UV.x * 150.0), gs)));
-    vec2 dripOff = vec2(0.0, drip * DRIP_DIR) * texel;
+    vec3 col = vec3(0.0);
+    if (bestU < 1.0){
+        float u = bestU;
+        float k = 1.0 - SHRINK * u * u;
+        vec2 wY = toW(bestY, imp);
+        vec2 c1, c2; float d1, d2;
+        voro(wY, c1, c2, d1, d2);
+        float pxPerW = max(length(bestY - imp), R0) / KA;
+        float eD = edgeDistW(wY, seedW(c1), seedW(c2)) * pxPerW * k;  // px on screen to the shard edge
 
-    // ---- the two layers -------------------------------------------------
-    vec3 live = streak(UV, tDir, STREAK_PX * pa * mix(0.15, 1.0, edgeRaw), texel);
+        float rCrack = maxR * clamp((p - T_IMPACT) / (T_CRACKED - T_IMPACT), 0.0, 1.0);
+        float segH  = hash1(wrapC(c1) * 1.31 + wrapC(c2) * 0.77);         // fixed per crack segment
+        float cracked = step(length(fromW(seedW(bestCell), imp) - imp), rCrack + 40.0);
+        vec2 jit = (hash2(wrapC(bestCell) + 1.3) - 0.5) * 4.0 * cracked;
+        vec3 sh = fetch((bestY + jit) / res);
+        sh *= 1.0 + (hash1(wrapC(bestCell) + 5.5) - 0.5) * 0.25 * cracked;
 
-    vec3 dead = tornSample(UV + tearOff + dripOff, tDir,
-                           STREAK_PX * 1.4 * pa,
-                           CHROMA_PX * pa * (0.4 + 0.6 * abs(tear)),
-                           texel);
-    dead = satPush(dead, 1.0 + 1.1 * pa);
-    dead *= mix(1.0, DEAD_FLOOR, smoothstep(0.35, 1.0, pa));
+        // ---- crack lines: width, light and colour differ per segment ----------
+        float reached = smoothstep(rCrack, rCrack - 100.0, length(x - imp) + 80.0 * segH);
+        float seg = hash1(wrapC(c1) * 1.31 + wrapC(c2) * 0.77 + gs);
+        float on  = step(0.25 + 0.3 * segH, seg);
+        vec2 nrm  = normalize(fromW(seedW(c2), imp) - fromW(seedW(c1), imp) + 1e-3);
+        float w   = CRACK_W * (0.4 + 1.8 * segH * segH);
+        float hot = 0.35 + 1.3 * hash1(wrapC(c2) + wrapC(c1) * 2.1);
 
-    // ---- WHEN each pixel goes -------------------------------------------
-    // Edge still dominates, so text and borders survive longest, but the
-    // grain term keeps the key spread so the dissolve sweeps continuously.
-    float key = 0.52 * edge + 0.18 * luma(live);
-    key = key * (1.0 - GRAIN_W) + fbm3(UV * GRAIN_FREQ) * GRAIN_W;
-    key = clamp(key, 0.0, 1.0);
+        float nearC = (1.0 - smoothstep(0.0, MOSH_PX, eD)) * reached * (1.0 - u);
+        float blockRow = floor(x.y / 14.0);
+        float sh1 = (hash1(vec2(blockRow, gs)) - 0.5) * 2.0 * MOSH_PX * step(0.55, hash1(vec2(blockRow * 3.1, gs + 1.0)));
+        sh = mix(sh, fetch((bestY + vec2(sh1, 0.0)) / res), nearC * 0.85);
 
-    float thr   = mix(-0.05, 1.10, pa);
-    float bandw = clamp(fwidth(key) * 2.0 + 0.055, 0.03, 0.25);
-    float alive = smoothstep(thr - bandw, thr + bandw, key);
-    float front = 1.0 - smoothstep(0.0, bandw * 2.5, abs(key - thr));
+        vec2 cs = nrm * CHROMA_PX * (0.5 + seg);
+        vec3 split = vec3(fetch((bestY + cs) / res).r, fetch(bestY / res).g, fetch((bestY - cs) / res).b);
+        float core = 1.0 - smoothstep(w * 0.5, w, eD);
+        float glow = exp(-eD / (CRACK_GLOW * (0.5 + segH)));
+        float pick = hash1(wrapC(c1) + wrapC(c2) + 2.0);
+        vec3 tint = pick < 0.45 ? vec3(0.25, 1.0, 0.95) : (pick < 0.85 ? vec3(1.0, 0.25, 0.75) : vec3(1.0, 0.95, 0.9));
+        float lineI = reached * on * hot * (1.0 - smoothstep(0.0, 0.5, u));
+        sh = mix(sh, split * 1.6, clamp(glow * 1.4, 0.0, 1.0) * lineI);
+        sh += tint * (core * 1.6 + glow * 0.55) * lineI;
 
-    vec3 col = mix(dead, live, alive);
+        // ---- falling: lit rim, dimming into the dark ----------------------------
+        float rim = (1.0 - smoothstep(0.0, RIM_W, eD)) * step(0.001, u);
+        float rimOn = step(0.35, hash1(wrapC(bestCell) + gs * 0.37));
+        sh += tint * rim * rimOn * 1.3 * (1.0 - u);
+        sh *= mix(1.0, 0.0, smoothstep(0.35, 1.0, u));
+        col = sh;
+    }
 
-    // burning front: the pixel's own colour driven hot
-    col = satPush(col, 1.0 + 1.4 * front);
-    col *= 1.0 + 2.4 * front;
+    float fl = exp(-length(x - imp) / 70.0) * smoothstep(T_IMPACT, T_IMPACT + 0.01, p) * (1.0 - smoothstep(T_IMPACT + 0.01, T_IMPACT + 0.08, p));
+    col += vec3(0.8, 1.0, 1.0) * fl * 2.0;
 
-    // dissolving removes lit area, so hold the total up through the middle
-    col *= 1.0 + EXPOSURE * pa * (1.0 - black);
+    float black = smoothstep(T_BLACK, 1.0, p);
     col *= 1.0 - black;
-
-    // The framework's gamma uniform climbs to ~10 near the end and was
-    // crushing the dissolve to black from mid-animation. Only let it bite
-    // inside the blackout phase; the shader owns the brightness before that.
-    float outGamma = mix(1.0, max(gamma, 1.0), smoothstep(BLACK_START, 1.0, p));
+    float outGamma = mix(1.0, max(gamma, 1.0), black);
     gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(outGamma)), 1.0);
 }

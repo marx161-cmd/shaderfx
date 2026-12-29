@@ -86,7 +86,7 @@ final class NekoFollower {
     /** Every band frame: away = draw her here (feet at fx, fy screen px), else hide. */
     void update(boolean away, float fx, float fy, float[] rect, boolean flip, float scale) {
         try {
-            if (!away) {
+            if (!away || BarHide.hidden) {                             // (CLEAN BAR: she hides with the bar)
                 if (shown) { view.setVisibility(View.GONE); shown = false; }
                 return;
             }

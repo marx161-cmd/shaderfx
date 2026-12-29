@@ -100,6 +100,7 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         return i.hot || (i.nekoAt >= 0 && now - i.nekoAt < 12_000);
     }
 
+    static View barView() { StatusBarFx i = instance; return i != null ? i.bar : null; }
     static float barHeight() { StatusBarFx i = instance; return i != null ? i.bar.getHeight() : 67f; }
     static float gapX0() { StatusBarFx i = instance; return i != null ? i.gap[0] : 0f; }
     static float gapX1() { StatusBarFx i = instance; return i != null ? i.gap[1] : 0f; }
@@ -197,6 +198,7 @@ final class StatusBarFx implements Choreographer.FrameCallback {
         if (instance != null) instance.detach();
         instance = new StatusBarFx(v);
         Log.i(ShaderFx.TAG, "statusbar: attached to " + v.getClass().getName());
+        v.post(() -> BarHide.restore(v));                              // CLEAN BAR (2026-11-23): the remembered state
     }
 
     private final BroadcastReceiver power = new BroadcastReceiver() {

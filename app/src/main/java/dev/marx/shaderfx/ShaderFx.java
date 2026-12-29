@@ -42,6 +42,7 @@ public class ShaderFx implements IXposedHookLoadPackage {
             run("BackArrowHook", () -> new BackArrowHook().handleLoadPackage(lp));
             run("VolumeFx", () -> VolumeFx.install(lp.classLoader));
             run("StatusBarFx", () -> StatusBarFx.install(lp.classLoader));
+            run("BarHide", () -> BarHide.install(lp.classLoader));
             run("RevealFx", () -> RevealFx.install(lp.classLoader));
             run("CutoutHook", () -> dev.marx.shaderfx.cutout.hook.CutoutHook.install(lp.classLoader));
             Status.write("hooks_systemui", "loaded " + Status.now() + " pid=" + Process.myPid());
